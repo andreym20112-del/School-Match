@@ -1,0 +1,78 @@
+[server]
+maxUploadSize = 15
+enableStaticServing = true
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#ff5a36"
+backgroundColor = "#0d1224"
+secondaryBackgroundColor = "#1a2240"
+textColor = "#eef1ff"
+borderColor = "#2c3763"
+# Kanit (Thai and Latin letters) is inside the static folder: works offline
+font = "Kanit, sans-serif"
+baseRadius = "14px"
+buttonRadius = "full"
+showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-latin-400-normal.woff2"
+weight = 400
+style = "normal"
+unicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-thai-400-normal.woff2"
+weight = 400
+style = "normal"
+unicodeRange = "U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-latin-600-normal.woff2"
+weight = 600
+style = "normal"
+unicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-thai-600-normal.woff2"
+weight = 600
+style = "normal"
+unicodeRange = "U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-latin-800-normal.woff2"
+weight = 800
+style = "normal"
+unicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-thai-800-normal.woff2"
+weight = 800
+style = "normal"
+unicodeRange = "U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-latin-800-italic.woff2"
+weight = 800
+style = "italic"
+unicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
+
+[[theme.fontFaces]]
+family = "Kanit"
+url = "app/static/kanit-thai-800-italic.woff2"
+weight = 800
+style = "italic"
+unicodeRange = "U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC"

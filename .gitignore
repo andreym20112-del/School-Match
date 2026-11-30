@@ -1,0 +1,11 @@
+# private: never upload these to GitHub
+.streamlit/secrets.toml
+*.json
+*.db
+*.db-journal
+setup_code.txt
+admin_code.txt
+photos/
+backups/
+__pycache__/
+*.part
