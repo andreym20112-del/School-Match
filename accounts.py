@@ -136,6 +136,8 @@ def session_token(key, name, account, now=None):
 
 def session_from_token(players, key, token, now=None):
     """The nickname the token belongs to, or None."""
+    if not isinstance(token, str):
+        return None
     try:
         name, expiry, sig = base64.urlsafe_b64decode(
             (token or "").encode()).decode().split("|")

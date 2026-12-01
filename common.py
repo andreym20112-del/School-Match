@@ -4,6 +4,8 @@ from datetime import date
 
 import streamlit as st
 
+from i18n import day_text, t
+
 import accounts
 import school_match as sm
 import theme
@@ -25,17 +27,17 @@ def do(store, rule, *args, done="Saved.", after=None, **extra):
         result, data = store.update(change)
         if after:  # only when the change was saved
             after(data)
-        st.session_state.done = done(result) if callable(done) else done
+        st.session_state.done = t(done(result) if callable(done) else done)
     except ValueError as error:
-        st.session_state.flash = str(error)
+        st.session_state.flash = t(str(error))
     except DB_ERROR as error:
-        st.session_state.flash = (f"Could not save the data. "
-                                  f"{type(error).__name__}: {error}")
+        st.session_state.flash = t(f"Could not save the data. "
+                                   f"{type(error).__name__}: {error}")
     st.rerun()
 
 
 def nice_day(day):
-    return date.fromisoformat(day).strftime("%A %d %B")
+    return day_text(date.fromisoformat(day))
 
 
 def show_place(place, admin=False):

@@ -1,4 +1,4 @@
-School Match v10
+School Match v11
 
 WEB VERSION
   See FIREBASE.md (Spanish).
@@ -26,6 +26,14 @@ SCHEDULE
   stay limited to Junior or Upper. Saturday and Sunday are always open
   (WEEKENDS_NEED_OPEN = False). A time can be used until 30 minutes after it
   starts (half of the slot in long slots).
+
+THAI / ENGLISH
+  Button "🌐 ไทย / EN" at the top. The first language comes from the browser
+  and is remembered on that device. Student pages are in Thai; the Admin
+  pages stay in English. Texts: i18n_th.py (EXACT = fixed texts, PATTERNS =
+  texts with numbers or names). A text with no Thai shows in English. To
+  change a Thai text, edit that file. Please ask a Thai teacher to read it.
+  New text in the code: write t("English text") and add it to i18n_th.py.
 
 INVITE FRIENDS AND OPEN HOUSE
   In an open match, "Invite friends on LINE" sends a message with a link

@@ -10,6 +10,7 @@ from pathlib import Path
 import streamlit as st
 
 import ranking
+from i18n import cls, day_text, t
 import school_match as sm
 
 # sport: (icon, colour)
@@ -127,6 +128,7 @@ def background(path, colour):
 
 def banner(data, key, title, sub="", icon="🏆", admin=False, colour="#3b4bb8"):
     """key is a picture space, for example banner:home or sport:Volleyball."""
+    title, sub = t(title), t(sub)
     path = sm.image_path(data, key)
     hint = ""
     if not path and admin:
@@ -139,7 +141,7 @@ def banner(data, key, title, sub="", icon="🏆", admin=False, colour="#3b4bb8")
 
 
 def pill(text, kind=""):
-    return f"<span class='sm-pill {kind}'>{safe(str(text))}</span>"
+    return f"<span class='sm-pill {kind}'>{safe(t(str(text)))}</span>"
 
 
 def badge(row, small=False):
@@ -171,30 +173,30 @@ def rank_card(data, sport, row):
     if row["games"] < ranking.PLACEMENT:
         filled = 100 * row["games"] / ranking.PLACEMENT
         left = ranking.PLACEMENT - row["games"]
-        note = f"{left} placement match{'es' if left > 1 else ''} to go"
+        note = t(f"{left} placement match{'es' if left > 1 else ''} to go")
     else:
         name, division, points = ranking.tier(row["rating"])
         top = name == "Diamond" and division == "I"
         filled = 100 if top else points
-        note = (f"{points} LP · top division" if top
-                else f"{points} / 100 LP")
+        note = t(f"{points} LP · top division" if top
+                 else f"{points} / 100 LP")
     return (f"<div class='sm-rank'><div class='cover' "
-            f"style='{background(path, colour)}'>{icon} {safe(sport)}</div>"
+            f"style='{background(path, colour)}'>{icon} {safe(t(sport))}</div>"
             f"<div class='body'>{badge(row)}<div class='info'>"
             f"<div class='tier'>{ranking.label(row)}</div>"
             f"<div class='sm-bar'><i style='width:{filled}%;background:{colour}'>"
-            f"</i></div><div class='sm-muted'>{note} · {row['wins']}W "
-            f"{row['losses']}L</div><div>{dots(row['last'])}</div>"
+            f"</i></div><div class='sm-muted'>{note} · "
+            f"{t(str(row['wins']) + 'W ' + str(row['losses']) + 'L')}</div><div>{dots(row['last'])}</div>"
             f"</div></div></div>")
 
 
 def short_day(day, today):
     value = date.fromisoformat(day)
     if value == today:
-        return "Today"
+        return t("Today")
     if (value - today).days == 1:
-        return "Tomorrow"
-    return value.strftime("%a %d %b")
+        return t("Tomorrow")
+    return day_text(value, short=True)
 
 
 def match_html(data, match, records, changes, user, today, where):
@@ -235,28 +237,28 @@ def match_html(data, match, records, changes, user, today, where):
             mark = badge(ranking.record(records, sport, name),
                          True) if ranked else (
                 f"<span class='sm-avatar small'>{safe(name[0].upper())}</span>")
-            you = " (you)" if name == user else ""
+            you = t(" (you)") if name == user else ""
             lines.append(f"<div class='sm-player'>{mark}<span class='who'>"
                          f"{safe(name)}{you} <span class='sm-muted'>"
-                         f"{safe(account.get('class') or '')}</span></span>"
+                         f"{safe(cls(account.get('class') or ''))}</span></span>"
                          f"{move}</div>")
         if status == "open":
-            lines += ["<div class='sm-empty'>Open place</div>"] * min(
+            lines += [f"<div class='sm-empty'>{t('Open place')}</div>"] * min(
                 size - len(match[team]), 3)
         win = "win" if status == "confirmed" and match["result"] == team else ""
-        teams.append(f"<div class='sm-team {win}'><div class='head'>TEAM {team}"
-                     f" · {len(match[team])}/{size}</div>{''.join(lines)}</div>")
+        teams.append(f"<div class='sm-team {win}'><div class='head'>"
+                     f"{t(f'TEAM {team} · {len(match[team])}/{size}')}</div>{''.join(lines)}</div>")
     middle = "VS"
     if match["score"]:
         middle = f"{match['score'][0]} - {match['score'][1]}"
     end = sm.SLOTS[match["slot"]][1]
     levels = sm.SLOTS[match["slot"]][2]
     info = (pill("📅 " + short_day(match["day"], today))
-            + pill(f"🕒 {match['time']}-{end}") + pill("📍 " + where)
+            + pill(f"🕒 {match['time']}-{end}") + pill("📍 " + t(where))
             + pill(f"👥 Open to {levels[0]}–{levels[-1]}"))
     return (f"<div class='sm-matchhead' style='border-color:{colour}'>"
             f"<span class='icon'>{icon}</span><div><div class='sport'>"
-            f"{safe(sport)}</div><div class='sm-muted'>{safe(match['slot'])}"
+            f"{safe(t(sport))}</div><div class='sm-muted'>{safe(t(match['slot']))}"
             f"</div></div></div><div>{tags}</div><div>{info}</div>"
             f"<div class='sm-versus'>{teams[0]}<div class='sm-vs'>{middle}</div>"
             f"{teams[1]}</div>")
@@ -288,7 +290,7 @@ def podium(entries):
 def place_picture(path, icon, admin):
     if path:
         return (f"<div class='sm-place' style='{background(path, '')}'></div>")
-    hint = "Add a picture" if admin else "Picture coming soon"
+    hint = t("Add a picture" if admin else "Picture coming soon")
     return (f"<div class='sm-place' style='"
             f"{background(None, '#34408f')}'><div style='text-align:center'>"
             f"<div style='font-size:2.6rem'>{icon}</div>📷 {hint}</div></div>")

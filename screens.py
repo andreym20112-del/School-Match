@@ -6,6 +6,8 @@ import streamlit as st
 
 from urllib.parse import quote
 
+from i18n import cls, t
+
 import accounts
 import admin_screen
 import ranking
@@ -54,6 +56,12 @@ class Page:
                 and (self.demo or self.now >= sm.start_of(match)))
 
 
+def slot_text(slot):
+    """Name of a free time with its hours, in the language of the person."""
+    start, end, levels = sm.SLOTS[slot]
+    return f"{t(slot)} {start}-{end} ({t(levels[0])}–{t(levels[-1])})"
+
+
 def go(page, **choices):
     """Used by buttons to open another page."""
     st.session_state.menu = page
@@ -62,8 +70,8 @@ def go(page, **choices):
 
 def score_inputs(key):
     left, right = st.columns(2)
-    a = left.number_input("Score Team A", 0, 200, key=f"{key}a")
-    b = right.number_input("Score Team B", 0, 200, key=f"{key}b")
+    a = left.number_input(t("Score Team A"), 0, 200, key=f"{key}a")
+    b = right.number_input(t("Score Team B"), 0, 200, key=f"{key}b")
     return int(a), int(b)
 
 
@@ -80,35 +88,35 @@ def card(page, m, where_key):
         if m["status"] == "open":
             open_buttons(page, m, key, mine)
         elif m["status"] == "waiting":
-            st.caption(f"{m['reported_by']} sent the score.")
+            st.caption(t(f"{m['reported_by']} sent the score."))
             if page.needs_my_answer(m):
                 yes, no = st.columns(2)
-                if yes.button("✅ Confirm", key=f"yes{key}", type="primary",
+                if yes.button(t("✅ Confirm"), key=f"yes{key}", type="primary",
                               width="stretch"):
                     do(page.store, sm.answer, m["id"], user, True,
                        done="Result confirmed.")
-                if no.button("❌ Disagree", key=f"no{key}", width="stretch"):
+                if no.button(t("❌ Disagree"), key=f"no{key}", width="stretch"):
                     do(page.store, sm.answer, m["id"], user, False,
                        done="Sent to the teacher.")
             if page.teacher:
-                with st.expander("Teacher decision"):
+                with st.expander(t("Teacher decision")):
                     teacher_decision(page, m, key)
         elif m["status"] == "confirmed" and m["id"] in page.unanswered:
             feedback_form(page, m, key)
         elif m["status"] == "disputed":
-            st.caption("The teacher must decide this result.")
+            st.caption(t("The teacher must decide this result."))
             if page.teacher:
                 teacher_decision(page, m, key)
 
 
 def feedback_form(page, m, key):
     """Two quick questions for the school project."""
-    with st.expander("📝 2 quick questions for our school project"):
-        knew = st.pills("Did you know the other players before this match?",
+    with st.expander(t("📝 2 quick questions for our school project")):
+        knew = st.pills(t("Did you know the other players before this match?"),
                         sm.KNEW, key=f"knew{key}")
-        would = st.pills("Would you have played today without this app?",
+        would = st.pills(t("Would you have played today without this app?"),
                          sm.WOULD, key=f"would{key}")
-        if st.button("Send answers", key=f"fb{key}", type="primary",
+        if st.button(t("Send answers"), key=f"fb{key}", type="primary",
                      disabled=not (knew and would)):
             do(page.store, sm.give_feedback, m["id"], page.user, knew, would,
                done="Thank you! Your answers help our project.")
@@ -117,9 +125,9 @@ def feedback_form(page, m, key):
 def teacher_decision(page, m, key):
     a, b = score_inputs(f"dec{key}")
     ok, cancel = st.columns(2)
-    if ok.button("Save decision", key=f"ok{key}", width="stretch"):
+    if ok.button(t("Save decision"), key=f"ok{key}", width="stretch"):
         do(page.store, sm.resolve, m["id"], page.user, a, b)
-    if cancel.button("Cancel match", key=f"cancel{key}", width="stretch"):
+    if cancel.button(t("Cancel match"), key=f"cancel{key}", width="stretch"):
         do(page.store, sm.resolve, m["id"], page.user)
 
 
@@ -127,18 +135,18 @@ def open_buttons(page, m, key, mine):
     db, user = page.store, page.user
     if page.my_challenge(m):
         yes, no = st.columns(2)
-        if yes.button("⚔ Accept duel", key=f"acc{key}", type="primary",
+        if yes.button(t("⚔ Accept duel"), key=f"acc{key}", type="primary",
                       width="stretch"):
             do(db, sm.join, m["id"], user, demo=page.demo,
                done="Duel accepted!")
-        if no.button("Decline", key=f"dec_{key}", width="stretch"):
+        if no.button(t("Decline"), key=f"dec_{key}", width="stretch"):
             do(db, sm.decline, m["id"], user, done="Challenge declined.")
         return
     can_join = (not mine and not page.teacher and not m["invited"]
                 and page.current(m) and not sm.is_full(m)
                 and sm.can_use(sm.level_of(page.players, user), m["slot"]))
     if can_join and m["mode"] == "ranked":
-        if st.button("★ Join ranked match", key=f"join{key}", type="primary",
+        if st.button(t("★ Join ranked match"), key=f"join{key}", type="primary",
                      width="stretch"):
             do(db, sm.join, m["id"], user, demo=page.demo,
                done="You are in. Teams are balanced automatically.")
@@ -146,33 +154,33 @@ def open_buttons(page, m, key, mine):
         size = sm.SPORTS[m["sport"]][0]
         for col, team in zip(st.columns(2), ("A", "B")):
             if len(m[team]) < size and col.button(
-                    f"Join team {team}", key=f"join{team}{key}",
+                    t(f"Join team {team}"), key=f"join{team}{key}",
                     width="stretch"):
                 do(db, sm.join, m["id"], user, team, demo=page.demo,
                    done="You are in.")
     if not sm.is_full(m) and page.late(m):
-        st.caption("This match did not get enough players.")
+        st.caption(t("This match did not get enough players."))
     if mine:
         if page.stuck(m):
-            with st.expander("📝 Send the score", expanded=True):
+            with st.expander(t("📝 Send the score"), expanded=True):
                 a, b = score_inputs(f"res{key}")
                 minutes = st.number_input(
-                    "Minutes you played (optional, helps our school project)",
+                    t("Minutes you played (optional, helps our school project)"),
                     1, 300, value=None, key=f"min{key}")
-                if st.button("Send score", key=f"send{key}", type="primary"):
+                if st.button(t("Send score"), key=f"send{key}", type="primary"):
                     do(db, sm.report, m["id"], user, a, b, demo=page.demo,
                        minutes=minutes,
                        done="Score sent. The other team must confirm.")
         else:
-            st.caption("The score opens when the teams are full and the "
-                       "match has started.")
+            st.caption(t("The score opens when the teams are full and the "
+                       "match has started."))
         if (not sm.is_full(m) and not m["invited"] and page.current(m)):
             share_buttons(page, m, key)
-        if st.button("Leave match", key=f"leave{key}"):
+        if st.button(t("Leave match"), key=f"leave{key}"):
             do(db, sm.leave, m["id"], user, demo=page.demo,
                done="You left the match.")
     if page.teacher and page.stuck(m):
-        with st.expander("Teacher decision (no score sent)"):
+        with st.expander(t("Teacher decision (no score sent)")):
             teacher_decision(page, m, key)
 
 
@@ -186,10 +194,11 @@ def share_buttons(page, m, key):
             f"{nice_day(m['day'])} {m['time']} · {place}\n"
             f"We need {missing} more player(s). Join here:\n"
             f"{match_link(m['id'])}")
-    st.link_button("📤 Invite friends on LINE",
+    text = t(text)
+    st.link_button(t("📤 Invite friends on LINE"),
                    "https://line.me/R/msg/text/?" + quote(text),
                    key=f"line{key}")
-    with st.expander("Copy the message"):
+    with st.expander(t("Copy the message")):
         st.code(text, language=None)
 
 
@@ -201,28 +210,28 @@ def shared_match(page):
     m = next((m for m in page.matches if m["id"] == int(number)), None)
     with st.container(border=True):
         if m:
-            st.markdown("**📤 A friend shared this match with you**")
+            st.markdown(t("**📤 A friend shared this match with you**"))
             card(page, m, "shared")
         else:
-            st.warning("That match does not exist any more.")
-        if st.button("✖ Close", key="close_shared"):
+            st.warning(t("That match does not exist any more."))
+        if st.button(t("✖ Close"), key="close_shared"):
             del st.query_params["match"]
             st.rerun()
 
 
 def cards(page, matches, key, empty, limit=20):
     if not matches:
-        st.info(empty)
+        st.info(t(empty))
     for m in matches[:limit]:
         card(page, m, key)
     if len(matches) > limit:
-        st.caption(f"Showing {limit} of {len(matches)} matches.")
+        st.caption(t(f"Showing {limit} of {len(matches)} matches."))
 
 
 def sport_pills(key, label="Sport"):
-    return st.pills(label, list(sm.SPORTS), key=key, required=True,
+    return st.pills(t(label), list(sm.SPORTS), key=key, required=True,
                     default=list(sm.SPORTS)[0],
-                    format_func=lambda s: f"{theme.style(s)[0]} {s}")
+                    format_func=lambda s: f"{theme.style(s)[0]} {t(s)}")
 
 
 # ---------- Home ----------
@@ -233,66 +242,66 @@ def home(page):
                  "#8a2f4f")
     for day in (page.data["open_days"] if sm.WEEKENDS_NEED_OPEN else []):
         if day >= str(page.now.date()):
-            st.success(f"📣 School is open for matches on {nice_day(day)}.")
+            st.success(t(f"📣 School is open for matches on {nice_day(day)}."))
     if page.admin and not page.teacher:
-        with st.expander("🛠 You are a project admin: what you can do"):
-            st.markdown(
-                "Open **🛠 Admin** in the menu above.\n"
+        with st.expander(t("🛠 You are a project admin: what you can do")):
+            st.markdown("\n".join(t(line) for line in (
+                "Open **🛠 Admin** in the menu above.",
                 "- **Sports**: add a new sport, choose where it is played and "
-                "add a cover picture.\n"
-                "- **Places**: add a place, change its picture or note.\n"
-                "- **Matches**: move or cancel an open match.\n"
-                "- **Statistics**: numbers and CSV files for the report.\n"
-                "- **Images**: banners and sport covers.\n"
-                "- **Accounts**: approve new students, reset their PIN.")
+                "add a cover picture.",
+                "- **Places**: add a place, change its picture or note.",
+                "- **Matches**: move or cancel an open match.",
+                "- **Statistics**: numbers and CSV files for the report.",
+                "- **Images**: banners and sport covers.",
+                "- **Accounts**: approve new students, reset their PIN.")))
     waiting = [n for n, p in page.players.items() if p["status"] == "pending"
                and accounts.can_manage(page.players, page.user, n)]
     if waiting:
-        st.button(f"👤 {len(waiting)} new account(s) to check", type="primary",
+        st.button(t(f"👤 {len(waiting)} new account(s) to check"), type="primary",
                   on_click=go, args=("🛠 Admin",), width="stretch")
     if page.teacher:
         todo = [m for m in page.by_time if m["status"] == "disputed"
                 or m["status"] == "waiting" or page.stuck(m)]
-        st.subheader("Matches that may need you")
+        st.subheader(t("Matches that may need you"))
         cards(page, todo, "todo", "Nothing to decide.")
         return
     challenges = [m for m in page.by_time if page.my_challenge(m)]
     if challenges:
-        st.subheader("⚔ You have been challenged")
+        st.subheader(t("⚔ You have been challenged"))
         cards(page, challenges, "duel", "")
     confirm = [m for m in page.by_time if page.needs_my_answer(m)]
     if confirm:
-        st.subheader("✅ Confirm these results")
+        st.subheader(t("✅ Confirm these results"))
         cards(page, confirm, "confirm", "")
     if page.unanswered:
-        st.subheader("📝 Help our school project")
-        st.caption("Two quick questions about a match you played.")
+        st.subheader(t("📝 Help our school project"))
+        st.caption(t("Two quick questions about a match you played."))
         ask = [m for m in page.by_time if m["id"] in page.unanswered]
         cards(page, ask[-2:], "ask", "")
     quick, friendly = st.columns(2)
-    quick.button("★ Play ranked", on_click=go, args=("🎮 Play",),
+    quick.button(t("★ Play ranked"), on_click=go, args=("🎮 Play",),
                  kwargs={"play_mode": "Ranked"}, type="primary",
                  width="stretch")
-    friendly.button("🤝 Play friendly", on_click=go, args=("🎮 Play",),
+    friendly.button(t("🤝 Play friendly"), on_click=go, args=("🎮 Play",),
                     kwargs={"play_mode": "Friendly"}, width="stretch")
 
-    st.subheader("My ranks")
+    st.subheader(t("My ranks"))
     played = [s for s in sm.SPORTS if (s, page.user) in page.records]
     if played:
         st.html("<div class='sm-grid'>" + "".join(theme.rank_card(
             page.data, s, page.records[(s, page.user)]) for s in played)
             + "</div>")
     else:
-        st.info(f"No rank yet. Play {ranking.PLACEMENT} ranked matches of one "
-                "sport to get your first rank.")
+        st.info(t(f"No rank yet. Play {ranking.PLACEMENT} ranked matches of one "
+                "sport to get your first rank."))
     others = [s for s in sm.SPORTS if s not in played]
     if others:
-        with st.expander("Other sports"):
+        with st.expander(t("Other sports")):
             st.html("<div class='sm-grid'>" + "".join(theme.rank_card(
                 page.data, s, ranking.new_record()) for s in others)
                 + "</div>")
 
-    st.subheader("My next matches")
+    st.subheader(t("My next matches"))
     mine = [m for m in page.by_time if page.current(m)
             and sm.team_of(m, page.user)]
     cards(page, mine, "next", "You have no match planned.", 5)
@@ -300,7 +309,7 @@ def home(page):
     around = [m for m in page.by_time if page.current(m) and not m["invited"]
               and not sm.is_full(m) and not sm.team_of(m, page.user)
               and sm.can_use(level, m["slot"])]
-    st.subheader("Open matches for you")
+    st.subheader(t("Open matches for you"))
     cards(page, around, "around", "No open match now. Start one in Play.", 4)
 
 
@@ -310,7 +319,7 @@ def play(page):
     theme.banner(page.data, "banner:play", "Find your match",
                  "Ranked, friendly or a duel.", "🎮", page.admin, "#2f4fa8")
     if page.teacher:
-        st.info("The teacher account does not play. Students create matches.")
+        st.info(t("The teacher account does not play. Students create matches."))
         return
     sport = sport_pills("play_sport")
     suggest_box(page)
@@ -321,7 +330,8 @@ def play(page):
     modes = ["Ranked", "Friendly"] + (["Duel"] if size == 1 else [])
     if st.session_state.get("play_mode") not in modes:
         st.session_state.play_mode = "Ranked"
-    choice = st.segmented_control("Mode", modes, key="play_mode",
+    choice = st.segmented_control(t("Mode"), modes, key="play_mode",
+                                  format_func=t,
                                   required=True, width="stretch")
     st.caption({
         "Ranked": "Your rank goes up or down. Teams are balanced for you.",
@@ -331,16 +341,16 @@ def play(page):
 
     left, right = st.columns(2)
     today = page.now.date()
-    day = left.date_input("Day", today, min_value=today,
+    day = left.date_input(t("Day"), today, min_value=today,
                           max_value=today + timedelta(days=sm.MAX_DAYS_AHEAD))
     level = sm.level_of(page.players, page.user)
     slots = [s for s in sm.slots_for(day, page.data["open_days"], page.demo)
              if sm.can_use(level, s)
              and sm.slot_is_open(day, s, page.now, page.demo)]
     if not slots:
-        st.info("No free time left on this day. Choose another day.")
+        st.info(t("No free time left on this day. Choose another day."))
         return
-    slot = right.selectbox("Free time", slots, format_func=sm.slot_label)
+    slot = right.selectbox(t("Free time"), slots, format_func=slot_text)
     if choice == "Duel":
         duel(page, sport, day, slot)
     elif choice == "Ranked":
@@ -350,10 +360,10 @@ def play(page):
 
 
 def suggest_box(page):
-    with st.expander("💡 Missing a sport? Tell us"):
+    with st.expander(t("💡 Missing a sport? Tell us")):
         with st.form("suggest", clear_on_submit=True):
-            text = st.text_input("Sport you would like to play", max_chars=30)
-            if st.form_submit_button("Send suggestion"):
+            text = st.text_input(t("Sport you would like to play"), max_chars=30)
+            if st.form_submit_button(t("Send suggestion")):
                 do(page.store, sm.suggest_sport, page.user, text,
                    done="Thanks! The project team will see it.")
 
@@ -362,14 +372,14 @@ def ranked(page, sport, day, slot):
     found = sm.lobby(page.data, page.user, sport, day, slot, "ranked",
                      page.now, page.demo)
     if found:
-        st.markdown("**A match is waiting for you**")
+        st.markdown(t("**A match is waiting for you**"))
         card(page, found, "lobby")
         label = "★ Find match (join this one)"
     else:
         label = "★ Find match (open a new lobby)"
-        st.caption("Nobody is waiting at this time. You will open a lobby and "
-                   "others can join it.")
-    if st.button(label, type="primary", width="stretch"):
+        st.caption(t("Nobody is waiting at this time. You will open a lobby and "
+                   "others can join it."))
+    if st.button(t(label), type="primary", width="stretch"):
         do(page.store, sm.find_match, page.user, sport, day, slot, "ranked",
            demo=page.demo, done=lambda r: (
                "Lobby opened. Wait for players." if r[1]
@@ -379,10 +389,10 @@ def ranked(page, sport, day, slot):
 def choose_place(page, sport, day, slot):
     free = {p["id"]: p for p in sm.free_places(page.data, sport, day, slot)}
     if not free:
-        st.info("No free place for this sport at this time.")
+        st.info(t("No free place for this sport at this time."))
         return None
-    number = st.selectbox("Place", list(free),
-                          format_func=lambda n: free[n]["name"])
+    number = st.selectbox(t("Place"), list(free),
+                          format_func=lambda n: t(free[n]["name"]))
     show_place(free[number], page.admin)
     return number
 
@@ -393,11 +403,11 @@ def friendly(page, sport, day, slot):
                and m["day"] == str(day) and m["slot"] == slot
                and not sm.is_full(m) and not sm.team_of(m, page.user)]
     if waiting:
-        st.markdown("**Join one of these**")
+        st.markdown(t("**Join one of these**"))
         cards(page, waiting, "friendly", "")
-    st.markdown("**Or create your own**")
+    st.markdown(t("**Or create your own**"))
     number = choose_place(page, sport, day, slot)
-    if number and st.button("Create friendly match", type="primary",
+    if number and st.button(t("Create friendly match"), type="primary",
                             width="stretch"):
         do(page.store, sm.create_match, page.user, sport, day, slot, number,
            demo=page.demo, mode="friendly",
@@ -409,19 +419,21 @@ def duel(page, sport, day, slot):
               and p["status"] == "active" and p["role"] != "teacher"
               and sm.can_use(sm.level_of(page.players, n), slot)]
     if not rivals:
-        st.info("No student can play at this time yet.")
+        st.info(t("No student can play at this time yet."))
         return
 
     def describe(name):
         row = ranking.record(page.records, sport, name)
-        return f"{name} · {page.players[name]['class']} · {ranking.label(row)}"
+        return (f"{name} · {cls(page.players[name]['class'])} · "
+                f"{ranking.label(row)}")
 
-    rival = st.selectbox("Opponent", rivals, format_func=describe)
-    kind = st.segmented_control("Duel type", ["Ranked", "Friendly"],
+    rival = st.selectbox(t("Opponent"), rivals, format_func=describe)
+    kind = st.segmented_control(t("Duel type"), ["Ranked", "Friendly"],
+                                format_func=t,
                                 default="Ranked", required=True,
                                 key="duel_kind")
     number = choose_place(page, sport, day, slot)
-    if number and st.button("⚔ Send challenge", type="primary",
+    if number and st.button(t("⚔ Send challenge"), type="primary",
                             width="stretch"):
         do(page.store, sm.challenge, page.user, rival, sport, day, slot, number,
            kind.lower(), demo=page.demo, done=f"Challenge sent to {rival}.")
@@ -434,14 +446,16 @@ def matches(page):
                  "Your games and the school's games.", "📋", page.admin,
                  "#1d6b5f")
     views = ["All"] if page.teacher else ["Mine", "All"]
-    view = st.segmented_control("Show", views, default=views[0],
+    view = st.segmented_control(t("Show"), views, default=views[0],
+                                format_func=t,
                                 required=True, key="match_view")
-    sport = st.selectbox("Sport", ["All sports"] + list(sm.SPORTS))
+    sport = st.selectbox(t("Sport"), ["All sports"] + list(sm.SPORTS),
+                         format_func=t)
     shown = [m for m in reversed(page.by_time)
              if sport in ("All sports", m["sport"])
              and (view == "All" or sm.team_of(m, page.user)
                   or m["invited"] == page.user)]
-    now_tab, past_tab = st.tabs(["Open", "Finished"])
+    now_tab, past_tab = st.tabs([t("Open"), t("Finished")])
     with now_tab:
         live = [m for m in reversed(shown)
                 if m["status"] in ("waiting", "disputed") or page.current(m)
@@ -459,34 +473,36 @@ def ranking_page(page):
     theme.banner(page.data, "banner:ranking", "Ranking",
                  "Who rules each sport?", "🏆", page.admin, "#8a6a12")
     sport = sport_pills("rank_sport")
-    view = st.segmented_control("Table", ["Players", "Classes", "By level"],
+    view = st.segmented_control(t("Table"), ["Players", "Classes", "By level"],
+                                format_func=t,
                                 default="Players", required=True,
                                 key="rank_view")
     if view == "Classes":
         rows = ranking.class_board(page.players, page.records, sport)
-        st.caption("Average rating of ranked players. A class needs "
-                   f"{ranking.CLASS_PLAYERS} of them.")
+        st.caption(t("Average rating of ranked players. A class needs "
+                   f"{ranking.CLASS_PLAYERS} of them."))
         if not rows:
-            st.info("No ranked players yet.")
+            st.info(t("No ranked players yet."))
             return
         top = [r for r in rows if r["ranked"]][:3]
         if top:
             theme.podium([(theme.badge(dict(r, games=ranking.PLACEMENT)),
-                           r["group"], f"{r['rating']} rating") for r in top])
+                           cls(r["group"]), t(f"{r['rating']} rating")) for r in top])
         st.html("".join(theme.row_html(
-            r["number"] or "–", "", r["group"],
-            safe(f"{r['players']} ranked player(s)"
-                 + ("" if r["ranked"] else " · needs more")),
-            r["rating"], "average",
+            r["number"] or "–", "", cls(r["group"]),
+            safe(t(f"{r['players']} ranked player(s)")
+                 + ("" if r["ranked"] else t(" · needs more"))),
+            r["rating"], t("average"),
             r["group"] == page.me["class"]) for r in rows))
         return
     level = None
     if view == "By level":
-        level = st.pills("Level", sm.LEVELS, default="M3", required=True,
+        level = st.pills(t("Level"), sm.LEVELS, default="M3", required=True,
+                         format_func=t,
                          key="rank_level")
     rows = ranking.leaderboard(page.players, page.records, sport, level)
     if not rows:
-        st.info("No ranked matches yet. Be the first!")
+        st.info(t("No ranked matches yet. Be the first!"))
         return
     top = [r for r in rows if r["ranked"]][:3]
     if top:
@@ -494,19 +510,19 @@ def ranking_page(page):
                       for r in top])
     st.html("".join(theme.row_html(
         r["number"] or "–", theme.badge(r, True),
-        r["player"] + (" (you)" if r["player"] == page.user else ""),
-        f"{safe(r['group'])} · {ranking.label(r)} · {r['wins']}W "
-        f"{r['losses']}L {r['draws']}D",
-        r["rating"] if r["ranked"] else "–", "rating",
+        r["player"] + (t(" (you)") if r["player"] == page.user else ""),
+        f"{safe(cls(r['group']))} · {ranking.label(r)} · "
+        + t(f"{r['wins']}W {r['losses']}L {r['draws']}D"),
+        r["rating"] if r["ranked"] else "–", t("rating"),
         r["player"] == page.user) for r in rows[:50]))
-    with st.expander("How do ranks work?"):
+    with st.expander(t("How do ranks work?")):
         st.write(
-            f"Everybody starts at {ranking.START}. Winning adds rating and "
+            t(f"Everybody starts at {ranking.START}. Winning adds rating and "
             "losing takes it away. Beating a stronger team gives more. The "
             f"first {ranking.PLACEMENT} matches decide your first rank. "
             "Bronze from 700, Silver 1000, Gold 1300, Platinum 1600, "
             f"Diamond 1900. The same players count at most {sm.WEEKLY_LIMIT} "
-            "ranked matches per sport in 7 days.")
+            "ranked matches per sport in 7 days."))
 
 
 # ---------- Places ----------
@@ -516,14 +532,14 @@ def places(page):
                  "Where we play.", "📍", page.admin, "#5b3a96")
     shown = [p for p in page.places if p["active"]]
     if not shown:
-        st.info("No places yet.")
+        st.info(t("No places yet."))
     columns = st.columns(2)
     for number, p in enumerate(shown):
         with columns[number % 2], st.container(border=True,
                                                key=f"cardplace{p['id']}"):
             show_place(p, page.admin)
-            st.subheader(p["name"])
-            st.html("".join(theme.pill(f"{theme.style(s)[0]} {s}")
+            st.subheader(t(p["name"]))
+            st.html("".join(theme.pill(f"{theme.style(s)[0]} {t(s)}")
                             for s in p["sports"]))
             if p["note"]:
                 st.text(p["note"])

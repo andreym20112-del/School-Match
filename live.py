@@ -5,6 +5,7 @@ seconds. Press F11 in the browser for full screen.
 """
 import streamlit as st
 
+from i18n import t
 import ranking
 import school_match as sm
 import screens
@@ -44,17 +45,17 @@ def board(store, demo, user):
         st.html(qr_picture(app_url()))
 
     a, b, c, d = st.columns(4)
-    a.metric("Students in the app", len(students))
-    b.metric("Matches played", len(played))
-    c.metric("Matches today", len(today_matches))
-    d.metric("Players needed now", sum(
+    a.metric(t("Students in the app"), len(students))
+    b.metric(t("Matches played"), len(played))
+    c.metric(t("Matches today"), len(today_matches))
+    d.metric(t("Players needed now"), sum(
         2 * sm.SPORTS[m["sport"]][0] - len(m["A"]) - len(m["B"])
         for m in page.by_time if page.current(m) and not sm.is_full(m)))
 
-    st.subheader("Next matches")
+    st.subheader(t("Next matches"))
     coming = [m for m in page.by_time if page.current(m)][:4]
     if not coming:
-        st.info("No match planned yet. Be the first!")
+        st.info(t("No match planned yet. Be the first!"))
     for pair in (coming[i:i + 2] for i in range(0, len(coming), 2)):
         for column, m in zip(st.columns(2), pair):
             place = next((p["name"] for p in page.places
@@ -69,10 +70,10 @@ def board(store, demo, user):
         rows = [r for r in ranking.leaderboard(page.players, page.records,
                                                sport) if r["ranked"]][:3]
         if rows:
-            st.subheader(f"{theme.style(sport)[0]} {sport}: top players")
+            st.subheader(t(f"{theme.style(sport)[0]} {t(sport)}: top players"))
             theme.podium([(theme.badge(r), r["player"], ranking.label(r))
                           for r in rows])
-    st.caption(f"Updated {page.now:%H:%M:%S}")
+    st.caption(t(f"Updated {page.now:%H:%M:%S}"))
 
 
 def show(page):

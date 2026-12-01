@@ -74,10 +74,12 @@ def tier(rating):
 
 
 def label(row):
+    """Rank as text, in the language of the person (Bronze III...)."""
+    from i18n import t  # only needed to show it on screen
     if row["games"] < PLACEMENT:
-        return f"Unranked ({row['games']}/{PLACEMENT})"
+        return t(f"Unranked ({row['games']}/{PLACEMENT})")
     name, division, _ = tier(row["rating"])
-    return f"{name} {division}"
+    return t(f"{name} {division}")
 
 
 def leaderboard(players, records, sport, level=None):
