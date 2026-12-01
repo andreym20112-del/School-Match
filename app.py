@@ -6,6 +6,8 @@ Presentation:   python -m streamlit run app.py -- --demo
 Without secrets the data is saved on this computer. With a [firebase] section
 in .streamlit/secrets.toml it is saved in Firebase (see FIREBASE.md).
 """
+import hashlib
+import json
 import secrets
 import sqlite3
 import sys
@@ -16,6 +18,7 @@ import streamlit as st
 import accounts
 import admin_screen
 import demo
+import live
 import school_match as sm
 import screens
 import storage
@@ -30,6 +33,8 @@ DEMO = "--demo" in sys.argv
 REAL_DB = FOLDER / "school_match.db"
 DB = FOLDER / "demo.db" if DEMO else REAL_DB
 SETUP_FILE = FOLDER / "setup_code.txt"
+SECRET_FILE = FOLDER / "session_secret.txt"
+COOKIE = "sm_session"
 LOGO = "<div class='sm-logo'>SCHOOL <b>MATCH</b></div>"
 
 
@@ -73,13 +78,42 @@ def setup_code(web):
     return SETUP_FILE.read_text(encoding="utf-8-sig").strip()
 
 
-def start_session(data, name):
+def session_secret(web):
+    """Key that signs the 'stay logged in' cookie. Never shown to anybody."""
+    configured = secret("session_secret")
+    if configured:
+        return str(configured)
+    if web:  # the web app already has a private key in its secrets
+        return hashlib.sha256(
+            str(secret("firebase")["private_key"]).encode()).hexdigest()
+    if not SECRET_FILE.exists():
+        SECRET_FILE.write_text(secrets.token_hex(32), encoding="utf-8")
+    return SECRET_FILE.read_text(encoding="utf-8").strip()
+
+
+def start_session(data, name, remember=True):
+    """remember: also give this device a cookie (not when it came from one)."""
     st.session_state.user = name
     st.session_state.stamp = accounts.stamp(data["players"][name])
+    st.session_state.pop("logged_out", None)
+    if remember and st.session_state.get("keep_login", True):
+        st.session_state.issue_cookie = True
 
 
 def end_session():
     st.session_state.clear()
+    st.session_state.logged_out = True  # do not log in again from the cookie
+    st.session_state.clear_cookie = True
+
+
+def cookie_script(value, days):
+    """Set (or, with days=0, delete) the cookie of this device."""
+    age = days * 86400
+    return st.html(
+        "<script>document.cookie = " + json.dumps(
+            f"{COOKIE}={value}; max-age={age}; path=/; SameSite=Lax")
+        + " + (location.protocol === 'https:' ? '; Secure' : '');</script>",
+        unsafe_allow_javascript=True)
 
 
 # ---------- Screens before login ----------
@@ -131,6 +165,10 @@ def login_screen(data, web):
     with tab_in, st.form("login"):
         name = st.text_input("Nickname", max_chars=15)
         pin = st.text_input("PIN", type="password", max_chars=accounts.MAX_PIN)
+        st.checkbox("Keep me logged in on this device", True,
+                    key="keep_login",
+                    help="Do not tick this on a computer that other people "
+                         "use.")
         if st.form_submit_button("Log in", type="primary", width="stretch"):
             try:
                 def check(data):
@@ -235,14 +273,27 @@ elif not any(p["role"] == "teacher" for p in players.values()):
     teacher_setup(WEB)
     st.stop()
 
+SECRET = "" if DEMO else session_secret(WEB)
+if (not DEMO and not st.session_state.get("user")
+        and not st.session_state.get("logged_out")):
+    found = accounts.session_from_token(
+        players, SECRET, st.context.cookies.get(COOKIE))
+    if found:  # a reload on a device that stays logged in
+        start_session(data, found, remember=False)
+
 user = st.session_state.get("user")
 if user and not accounts.session_ok(players, user, st.session_state.stamp):
     end_session()
     user = None
     message_box.warning("Please log in again.")
+if st.session_state.pop("clear_cookie", False):
+    cookie_script("", 0)
 if not user:
     login_screen(data, WEB)
     st.stop()
+if st.session_state.pop("issue_cookie", False) and not DEMO:
+    cookie_script(accounts.session_token(SECRET, user, players[user]),
+                  accounts.SESSION_DAYS)
 
 me = players[user]
 if me["must_change"]:
@@ -271,8 +322,10 @@ PAGES = {"🏠 Home": screens.home, "🎮 Play": screens.play,
          "📍 Places": screens.places}
 if page.admin:
     PAGES["🛠 Admin"] = lambda p: admin_screen.show(p.store, p.data, p.user)
+    PAGES["📺 Live"] = live.show
 if st.session_state.get("menu") not in PAGES:
     st.session_state.menu = "🏠 Home"
 choice = st.segmented_control("Menu", list(PAGES), key="menu", required=True,
                               label_visibility="collapsed", width="stretch")
+screens.shared_match(page)
 PAGES[choice](page)

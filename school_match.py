@@ -37,7 +37,7 @@ DEFAULT_PLACES = [
     ("Table tennis area (example)", "Table Tennis (singles)"),
 ]
 MAX_PHOTO_MB = 15
-LATE_MINUTES = 30  # a player can still join this long after the start
+LATE_MINUTES = 30  # a player can still join this long after the start (more in long slots)
 WEEKLY_LIMIT = 2  # ranked matches per week that count for the same players
 MODES = ["ranked", "friendly"]
 MAX_OPEN = 5      # open matches one player can be in
@@ -51,17 +51,31 @@ ROOMS = list(range(1, 12))  # rooms 1 to 11
 
 JUNIOR = LEVELS[:3]  # M1 to M3
 UPPER = LEVELS[3:]  # M4 to M6
-# free time at school: (start, end, levels that can join)
+# Free time: (start, end, levels that can join). EDIT THIS LIST to match your
+# school. Keep the order from early to late. Names already used by saved
+# matches must stay (you can change their times).
+# Junior/Upper slots are lesson time of the school, so they stay limited.
+# Everything outside lessons is open to every level.
 SLOTS = {
+    "Before school": ("06:30", "07:30", LEVELS),
     "Junior break": ("11:15", "12:10", JUNIOR),
     "Upper break": ("12:10", "13:05", UPPER),
     "Junior after period 7": ("14:55", "15:50", JUNIOR),
     "After class": ("15:50", "16:45", LEVELS),
     "Waiting time": ("16:45", "17:30", LEVELS),
+    "Evening": ("17:30", "19:00", LEVELS),
+    "Late evening": ("19:00", "21:00", LEVELS),
+    "Weekend early": ("06:00", "09:00", LEVELS),
     "Weekend morning": ("09:00", "12:00", LEVELS),
+    "Weekend noon": ("12:00", "13:00", LEVELS),
     "Weekend afternoon": ("13:00", "16:00", LEVELS),
+    "Weekend evening": ("16:00", "21:00", LEVELS),
 }
-WEEKEND_SLOTS = ["Weekend morning", "Weekend afternoon"]
+WEEKEND_SLOTS = [s for s in SLOTS if s.startswith("Weekend")]
+# False: Saturday and Sunday are always open for matches.
+# True: an admin must open each weekend day first (the old behaviour).
+WEEKENDS_NEED_OPEN = False
+MAX_DAYS_AHEAD = 30
 
 
 def level_of(players, name):
@@ -77,15 +91,54 @@ def slot_label(slot):
     return f"{slot} {start}-{end} ({levels[0]} to {levels[-1]})"
 
 
-def busy(matches, player, day, slot):
+def overlap(slot, other):
+    """Do two free times share some minutes? (same slot also overlaps)"""
+    if slot == other:
+        return True
+    (a1, a2, _), (b1, b2, _) = SLOTS[slot], SLOTS[other]
+    return a1 < b2 and b1 < a2
+
+
+def busy(matches, player, day, slot, ignore=None):
     """Is the player already in another match at this time?"""
-    return any(m["day"] == day and m["slot"] == slot
+    return any(m["day"] == str(day) and overlap(m["slot"], slot)
                and m["status"] != "cancelled" and team_of(m, player)
-               for m in matches)
+               and m["id"] != ignore for m in matches)
+
+
+def late_minutes(slot):
+    """How long after the start a player can still join: 30 minutes, or half
+    of the slot when it is longer than an hour."""
+    start, end, _ = SLOTS[slot]
+    length = (datetime.fromisoformat(f"2000-01-01T{end}")
+              - datetime.fromisoformat(f"2000-01-01T{start}"))
+    return max(LATE_MINUTES, int(length.total_seconds() // 120))
+
+
+def slot_is_open(day, slot, now, demo=False):
+    """A slot can be used until a little after it starts."""
+    if demo:
+        return True
+    start = datetime.fromisoformat(f"{day}T{SLOTS[slot][0]}")
+    return now <= start + timedelta(minutes=late_minutes(slot))
 
 
 def now_in_thailand():
     return datetime.now(ZoneInfo("Asia/Bangkok")).replace(tzinfo=None)
+
+
+def stamp_now(now=None):
+    return (now or now_in_thailand()).isoformat(" ", "seconds")
+
+
+def track_fill(match, now=None):
+    """Remember when the first rival joined and when the teams got full.
+    These times are used for the project statistics."""
+    players = len(match["A"]) + len(match["B"])
+    if players >= 2 and not match.get("first_join_at"):
+        match["first_join_at"] = stamp_now(now)
+    match["full_at"] = ((match.get("full_at") or stamp_now(now))
+                        if is_full(match) else None)
 
 
 def start_of(match):
@@ -146,7 +199,7 @@ def slots_for(day, open_days, demo=False):
     """Free times of one day. A weekend needs an admin to open it."""
     if not is_weekend(day):
         return [s for s in SLOTS if s not in WEEKEND_SLOTS]
-    if demo or str(day) in open_days:
+    if demo or not WEEKENDS_NEED_OPEN or str(day) in open_days:
         return list(WEEKEND_SLOTS)
     return []
 
@@ -158,11 +211,11 @@ def find_place(places, place_id):
     raise ValueError("Choose a place.")
 
 
-def place_taken(matches, place_id, day, slot):
+def place_taken(matches, place_id, day, slot, ignore=None):
     """One place can hold only one match at a time."""
     return any(m.get("place_id") == place_id and m["day"] == str(day)
-               and m["slot"] == slot and m["status"] != "cancelled"
-               for m in matches)
+               and overlap(m["slot"], slot) and m["status"] != "cancelled"
+               and m["id"] != ignore for m in matches)
 
 
 def require_player(data, name):
@@ -189,7 +242,7 @@ def require_teacher(data, name):
 
 
 def too_late(match, now=None):
-    limit = start_of(match) + timedelta(minutes=LATE_MINUTES)
+    limit = start_of(match) + timedelta(minutes=late_minutes(match["slot"]))
     return (now or now_in_thailand()) > limit
 
 
@@ -221,15 +274,18 @@ def create_match(data, player, sport, day, slot, place_id, now=None,
     if not demo and len(open_matches_of(matches, player, now.date())) >= MAX_OPEN:
         raise ValueError(f"Finish a match first: the limit is {MAX_OPEN}.")
     time = SLOTS[slot][0]
-    if not demo and datetime.fromisoformat(f"{day}T{time}") <= now:
-        raise ValueError("Choose a time in the future.")
+    if not slot_is_open(day, slot, now, demo):
+        raise ValueError("That time is already over. Choose a later time.")
     match = {"id": max([m["id"] for m in matches], default=0) + 1,
              "sport": sport, "day": str(day), "slot": slot, "time": time,
              "place": place["name"], "place_id": place_id,
              "A": [player], "B": [], "status": "open", "result": None,
              "score": None, "reported_by": None, "scored": False,
-             "mode": mode, "invited": invited, "seq": None}
+             "mode": mode, "invited": invited, "seq": None,
+             "created_at": stamp_now(now), "first_join_at": None,
+             "full_at": None, "reported_at": None, "minutes": None}
     matches.append(match)
+    track_fill(match, now)
     return match
 
 
@@ -341,8 +397,54 @@ def drop_player(data, name):
             match[team].remove(name)
             if not match["A"] and not match["B"]:
                 data["matches"].remove(match)
-            elif match["mode"] == "ranked":
-                balance(data, match)
+            else:
+                if match["mode"] == "ranked":
+                    balance(data, match)
+                track_fill(match)
+
+
+# ---------- Project questions ----------
+
+KNEW = ["No one", "Some of them", "Everyone"]
+WOULD = ["Yes", "No", "Not sure"]
+MAX_SUGGESTIONS = 5
+
+
+def give_feedback(data, match_id, player, knew, would):
+    """Two quick questions after a confirmed match, one answer per player."""
+    require_player(data, player)
+    match = find(data["matches"], match_id)
+    if match["status"] != "confirmed" or not team_of(match, player):
+        raise ValueError("You can answer after a confirmed match you played.")
+    if knew not in KNEW or would not in WOULD:
+        raise ValueError("Choose an answer for both questions.")
+    rows = data.setdefault("feedback", [])
+    if any(r["match_id"] == match_id and r["player"] == player for r in rows):
+        raise ValueError("You already answered for this match.")
+    rows.append({"match_id": match_id, "player": player, "knew": knew,
+                 "would": would, "at": stamp_now()})
+
+
+def needs_feedback(data, player):
+    """Confirmed matches of this player without an answer yet."""
+    done = {r["match_id"] for r in data.get("feedback", [])
+            if r["player"] == player}
+    return [m for m in data["matches"] if m["status"] == "confirmed"
+            and team_of(m, player) and m["id"] not in done]
+
+
+def suggest_sport(data, player, sport):
+    require_player(data, player)
+    sport = " ".join(sport.split())
+    if not 2 <= len(sport) <= 30 or any(c in "*_[]<>#`:|~$\\" for c in sport):
+        raise ValueError("Write the sport in 2 to 30 letters or numbers.")
+    rows = data.setdefault("suggestions", [])
+    if sum(r["by"] == player for r in rows) >= MAX_SUGGESTIONS:
+        raise ValueError(f"You can suggest {MAX_SUGGESTIONS} sports.")
+    if any(r["by"] == player and r["sport"].casefold() == sport.casefold()
+           for r in rows):
+        raise ValueError("You already suggested this sport.")
+    rows.append({"at": stamp_now(), "by": player, "sport": sport})
 
 
 # ---------- Admin actions ----------
@@ -356,13 +458,21 @@ def clean_name(name, existing):
     return name
 
 
-def add_sport(data, actor, name, size, draw):
+def add_sport(data, actor, name, size, draw, place_ids=(), cover=None):
+    """Add a sport. It can be put in places at once and get a cover picture."""
     require_admin(data, actor)
     name = clean_name(name, list(DEFAULT_SPORTS) + list(data["sports"]))
     if not 1 <= size <= 11:
         raise ValueError("A team has 1 to 11 players.")
     data["sports"][name] = [int(size), bool(draw)]
+    use_sports(data["sports"])
+    for place_id in place_ids:
+        place = find_place(data["places"], place_id)
+        if name not in place["sports"]:
+            place["sports"].append(name)
     log(data, actor, f"added sport {name}")
+    if cover:
+        set_image(data, actor, f"sport:{name}", cover)
 
 
 def remove_sport(data, actor, name):
@@ -535,6 +645,42 @@ def close_day(data, actor, day):
     log(data, actor, f"closed {day}")
 
 
+def update_event(data, actor, match_id, day, slot, place_id, now=None):
+    """An admin moves an open match to another day, time or place."""
+    require_admin(data, actor)
+    now = now or now_in_thailand()
+    match = find(data["matches"], match_id)
+    if match["status"] != "open":
+        raise ValueError("Only an open match can be changed.")
+    if slot not in slots_for(day, data["open_days"]):
+        raise ValueError("School is not open for matches at that time.")
+    if not slot_is_open(day, slot, now):
+        raise ValueError("That time is already over. Choose a later time.")
+    place = find_place(data["places"], place_id)
+    if not place["active"] or match["sport"] not in place["sports"]:
+        raise ValueError("This place is not available for that sport.")
+    if place_taken(data["matches"], place_id, day, slot, ignore=match_id):
+        raise ValueError("This place already has a match at that time.")
+    for player in match["A"] + match["B"]:
+        if not can_use(level_of(data["players"], player), slot):
+            raise ValueError(f"This time is not for the level of {player}.")
+        if busy(data["matches"], player, day, slot, ignore=match_id):
+            raise ValueError(f"{player} already has a match at that time.")
+    match.update(day=str(day), slot=slot, time=SLOTS[slot][0],
+                 place=place["name"], place_id=place_id)
+    log(data, actor, f"changed match {match_id}: {day} {slot}, {place['name']}")
+
+
+def cancel_event(data, actor, match_id):
+    """An admin cancels a match that is still open."""
+    require_admin(data, actor)
+    match = find(data["matches"], match_id)
+    if match["status"] != "open":
+        raise ValueError("Only an open match can be cancelled.")
+    match["status"] = "cancelled"
+    log(data, actor, f"cancelled match {match_id}")
+
+
 def join(data, match_id, player, team="A", now=None, demo=False):
     require_player(data, player)
     players, matches = data["players"], data["matches"]
@@ -567,6 +713,7 @@ def join(data, match_id, player, team="A", now=None, demo=False):
     match[team].append(player)
     if match["mode"] == "ranked":
         balance(data, match)
+    track_fill(match, now)
 
 
 def leave(data, match_id, player, now=None, demo=False):
@@ -586,8 +733,10 @@ def leave(data, match_id, player, now=None, demo=False):
     match[team].remove(player)
     if not match["A"] and not match["B"]:
         matches.remove(match)
-    elif match["mode"] == "ranked":
-        balance(data, match)
+    else:
+        if match["mode"] == "ranked":
+            balance(data, match)
+        track_fill(match, now)
 
 
 def winner(sport, score_a, score_b):
@@ -603,8 +752,9 @@ def winner(sport, score_a, score_b):
     return "draw"
 
 
-def report(data, match_id, player, score_a, score_b, now=None, demo=False):
-    """One player sends the score."""
+def report(data, match_id, player, score_a, score_b, now=None, demo=False,
+           minutes=None):
+    """One player sends the score (and, if they want, how long they played)."""
     require_player(data, player)
     match = find(data["matches"], match_id)
     if match["status"] != "open" or not team_of(match, player):
@@ -614,8 +764,12 @@ def report(data, match_id, player, score_a, score_b, now=None, demo=False):
     if not demo and (now or now_in_thailand()) < start_of(match):
         raise ValueError("The match has not started yet.")
     result = winner(match["sport"], score_a, score_b)
+    if minutes is not None and not 1 <= int(minutes) <= 300:
+        raise ValueError("Minutes played must be from 1 to 300.")
     match.update(status="waiting", result=result,
-                 score=[score_a, score_b], reported_by=player)
+                 score=[score_a, score_b], reported_by=player,
+                 reported_at=stamp_now(now),
+                 minutes=None if minutes is None else int(minutes))
 
 
 def same_players_count(matches, match, today):

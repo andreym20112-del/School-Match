@@ -1,4 +1,4 @@
-School Match v7
+School Match v10
 
 WEB VERSION
   See FIREBASE.md (Spanish).
@@ -20,16 +20,47 @@ LEAGUES
 PICTURES OF THE APP
   Admin > Images: banners of each page and a cover for each sport.
 
+SCHEDULE
+  Free times are the SLOTS list in school_match.py: edit the times there.
+  Evenings and weekends are open to every level; only the lesson-time slots
+  stay limited to Junior or Upper. Saturday and Sunday are always open
+  (WEEKENDS_NEED_OPEN = False). A time can be used until 30 minutes after it
+  starts (half of the slot in long slots).
+
+INVITE FRIENDS AND OPEN HOUSE
+  In an open match, "Invite friends on LINE" sends a message with a link
+  (?match=12) that opens that match. On the web the address is found
+  alone; if the link is wrong, add  app_url = "https://..."  to the secrets.
+  Admin > menu "📺 Live": a screen for the open house with a QR code to
+  register, numbers, next matches and top players. It reloads every 30 s.
+  Only admins can open it (it shows nicknames). F11 = full screen.
+
+PROJECT STATISTICS (Admin > Statistics, teacher and project admins)
+  Saved since v9: when a match is created, when the first rival joins, when
+  the teams are full, minutes played (optional, asked when sending the
+  score) and two quick questions after a confirmed match ("Did you know
+  the others?", "Would you have played without the app?"). Students can also
+  suggest sports (Play > "Missing a sport?").
+  The page shows the numbers and gives 3 CSV files for Excel. Keep
+  "Hide nicknames" ticked for anything you share. Old matches have no times.
+  An older database is updated automatically (a copy goes to backups/).
+
 ACCOUNTS
   Teacher        everything: roles, results, all accounts, admin tools
   Student admin  approves students, resets their PIN, places, sports,
                  weekends (also plays)
   Student        plays. A new account works after an admin approves it.
 
-  Project students: let them register, approve them, then in Admin > Accounts
-  choose "Make student admin".
+  Project students: let them register, then in Admin > Accounts press
+  "Approve + project admin". They log in as normal and see the Admin menu.
+  They can add sports (with places and cover), places and pictures, move or
+  cancel open matches (Admin > Matches), approve students and reset PINs.
   Forgotten teacher PIN: run  python reset_teacher.py  on this computer.
-  Pages are not remembered: after reloading the browser, log in again.
+  Stay logged in: a signed cookie keeps a student logged in on that device
+  for 14 days (tick box at login). It stops working when the PIN changes, the
+  account is blocked, or the student logs out. Key: session_secret.txt (made
+  alone; on the web it comes from the Firebase key, or add session_secret to
+  the secrets).
 
 PICTURES
   Places: open "Places" and use "Change picture", or add it in

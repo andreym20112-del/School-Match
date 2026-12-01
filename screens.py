@@ -4,12 +4,14 @@ from html import escape as safe
 
 import streamlit as st
 
+from urllib.parse import quote
+
 import accounts
 import admin_screen
 import ranking
 import school_match as sm
 import theme
-from common import do, nice_day, show_place
+from common import do, match_link, nice_day, show_place
 
 
 class Page:
@@ -25,6 +27,8 @@ class Page:
         self.now = sm.now_in_thailand()
         self.records, self.changes = ranking.compute(self.matches)
         self.by_time = sorted(self.matches, key=sm.start_of)
+        self.unanswered = [] if self.teacher else [
+            m["id"] for m in sm.needs_feedback(data, user)]
 
     def late(self, match):
         return not self.demo and sm.too_late(match, self.now)
@@ -89,10 +93,25 @@ def card(page, m, where_key):
             if page.teacher:
                 with st.expander("Teacher decision"):
                     teacher_decision(page, m, key)
+        elif m["status"] == "confirmed" and m["id"] in page.unanswered:
+            feedback_form(page, m, key)
         elif m["status"] == "disputed":
             st.caption("The teacher must decide this result.")
             if page.teacher:
                 teacher_decision(page, m, key)
+
+
+def feedback_form(page, m, key):
+    """Two quick questions for the school project."""
+    with st.expander("📝 2 quick questions for our school project"):
+        knew = st.pills("Did you know the other players before this match?",
+                        sm.KNEW, key=f"knew{key}")
+        would = st.pills("Would you have played today without this app?",
+                         sm.WOULD, key=f"would{key}")
+        if st.button("Send answers", key=f"fb{key}", type="primary",
+                     disabled=not (knew and would)):
+            do(page.store, sm.give_feedback, m["id"], page.user, knew, would,
+               done="Thank you! Your answers help our project.")
 
 
 def teacher_decision(page, m, key):
@@ -137,18 +156,58 @@ def open_buttons(page, m, key, mine):
         if page.stuck(m):
             with st.expander("📝 Send the score", expanded=True):
                 a, b = score_inputs(f"res{key}")
+                minutes = st.number_input(
+                    "Minutes you played (optional, helps our school project)",
+                    1, 300, value=None, key=f"min{key}")
                 if st.button("Send score", key=f"send{key}", type="primary"):
                     do(db, sm.report, m["id"], user, a, b, demo=page.demo,
+                       minutes=minutes,
                        done="Score sent. The other team must confirm.")
         else:
             st.caption("The score opens when the teams are full and the "
                        "match has started.")
+        if (not sm.is_full(m) and not m["invited"] and page.current(m)):
+            share_buttons(page, m, key)
         if st.button("Leave match", key=f"leave{key}"):
             do(db, sm.leave, m["id"], user, demo=page.demo,
                done="You left the match.")
     if page.teacher and page.stuck(m):
         with st.expander("Teacher decision (no score sent)"):
             teacher_decision(page, m, key)
+
+
+def share_buttons(page, m, key):
+    """Invite friends: a LINE message with a link that opens this match."""
+    place = next((p["name"] for p in page.places
+                  if p["id"] == m["place_id"]), m["place"])
+    size = sm.SPORTS[m["sport"]][0]
+    missing = 2 * size - len(m["A"]) - len(m["B"])
+    text = (f"{theme.style(m['sport'])[0]} {m['sport']} · "
+            f"{nice_day(m['day'])} {m['time']} · {place}\n"
+            f"We need {missing} more player(s). Join here:\n"
+            f"{match_link(m['id'])}")
+    st.link_button("📤 Invite friends on LINE",
+                   "https://line.me/R/msg/text/?" + quote(text),
+                   key=f"line{key}")
+    with st.expander("Copy the message"):
+        st.code(text, language=None)
+
+
+def shared_match(page):
+    """A friend sent a link like ?match=12: show that match first."""
+    number = st.query_params.get("match", "")
+    if not number.isdigit():
+        return
+    m = next((m for m in page.matches if m["id"] == int(number)), None)
+    with st.container(border=True):
+        if m:
+            st.markdown("**📤 A friend shared this match with you**")
+            card(page, m, "shared")
+        else:
+            st.warning("That match does not exist any more.")
+        if st.button("✖ Close", key="close_shared"):
+            del st.query_params["match"]
+            st.rerun()
 
 
 def cards(page, matches, key, empty, limit=20):
@@ -172,9 +231,20 @@ def home(page):
     theme.banner(page.data, "banner:home", f"Ready to play, {page.user}?",
                  "Join a match, win and climb the ranks.", "🔥", page.admin,
                  "#8a2f4f")
-    for day in page.data["open_days"]:
+    for day in (page.data["open_days"] if sm.WEEKENDS_NEED_OPEN else []):
         if day >= str(page.now.date()):
             st.success(f"📣 School is open for matches on {nice_day(day)}.")
+    if page.admin and not page.teacher:
+        with st.expander("🛠 You are a project admin: what you can do"):
+            st.markdown(
+                "Open **🛠 Admin** in the menu above.\n"
+                "- **Sports**: add a new sport, choose where it is played and "
+                "add a cover picture.\n"
+                "- **Places**: add a place, change its picture or note.\n"
+                "- **Matches**: move or cancel an open match.\n"
+                "- **Statistics**: numbers and CSV files for the report.\n"
+                "- **Images**: banners and sport covers.\n"
+                "- **Accounts**: approve new students, reset their PIN.")
     waiting = [n for n, p in page.players.items() if p["status"] == "pending"
                and accounts.can_manage(page.players, page.user, n)]
     if waiting:
@@ -194,6 +264,11 @@ def home(page):
     if confirm:
         st.subheader("✅ Confirm these results")
         cards(page, confirm, "confirm", "")
+    if page.unanswered:
+        st.subheader("📝 Help our school project")
+        st.caption("Two quick questions about a match you played.")
+        ask = [m for m in page.by_time if m["id"] in page.unanswered]
+        cards(page, ask[-2:], "ask", "")
     quick, friendly = st.columns(2)
     quick.button("★ Play ranked", on_click=go, args=("🎮 Play",),
                  kwargs={"play_mode": "Ranked"}, type="primary",
@@ -238,6 +313,7 @@ def play(page):
         st.info("The teacher account does not play. Students create matches.")
         return
     sport = sport_pills("play_sport")
+    suggest_box(page)
     icon, colour = theme.style(sport)
     size = sm.SPORTS[sport][0]
     theme.banner(page.data, f"sport:{sport}", sport,
@@ -256,15 +332,13 @@ def play(page):
     left, right = st.columns(2)
     today = page.now.date()
     day = left.date_input("Day", today, min_value=today,
-                          max_value=today + timedelta(days=30))
+                          max_value=today + timedelta(days=sm.MAX_DAYS_AHEAD))
     level = sm.level_of(page.players, page.user)
     slots = [s for s in sm.slots_for(day, page.data["open_days"], page.demo)
              if sm.can_use(level, s)
-             and (page.demo or str(day) != str(today)
-                  or sm.SLOTS[s][1] > page.now.strftime("%H:%M"))]
+             and sm.slot_is_open(day, s, page.now, page.demo)]
     if not slots:
-        st.info("No free time on this day. Choose another day or an open "
-                "weekend.")
+        st.info("No free time left on this day. Choose another day.")
         return
     slot = right.selectbox("Free time", slots, format_func=sm.slot_label)
     if choice == "Duel":
@@ -273,6 +347,15 @@ def play(page):
         ranked(page, sport, day, slot)
     else:
         friendly(page, sport, day, slot)
+
+
+def suggest_box(page):
+    with st.expander("💡 Missing a sport? Tell us"):
+        with st.form("suggest", clear_on_submit=True):
+            text = st.text_input("Sport you would like to play", max_chars=30)
+            if st.form_submit_button("Send suggestion"):
+                do(page.store, sm.suggest_sport, page.user, text,
+                   done="Thanks! The project team will see it.")
 
 
 def ranked(page, sport, day, slot):

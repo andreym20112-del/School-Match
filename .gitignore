@@ -8,4 +8,5 @@ admin_code.txt
 photos/
 backups/
 __pycache__/
+session_secret.txt
 *.part

@@ -1,9 +1,10 @@
 """The Admin page: accounts, places, images, sports, weekends, history."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 import streamlit as st
 
 import accounts
+import stats
 import school_match as sm
 import theme
 from common import do, nice_day, show_place
@@ -35,12 +36,29 @@ def accounts_part(store, data, user):
     for name in waiting:
         with st.container(border=True):
             st.text(f"{name}  {players[name]['class']}")
-            yes, no = st.columns(2)
+            teacher = players[user]["role"] == "teacher"
+            yes, boss, no = st.columns(3) if teacher else (
+                *st.columns(2), None)
             if yes.button("Approve", key=f"approve{name}", type="primary"):
                 do(store, accounts.approve, user, name)
+            if teacher and boss.button("Approve + project admin",
+                                       key=f"boss{name}",
+                                       help="Can add sports, places, pictures "
+                                            "and change matches."):
+                do(store, accounts.approve, user, name, True,
+                   done=f"{name} is now a project admin.")
             if no.button("Reject", key=f"reject{name}"):
                 do(store, accounts.reject, user, name)
 
+    team = [n for n, p in players.items() if p["role"] == "admin"]
+    if players[user]["role"] == "teacher":
+        st.subheader(f"Project admins ({len(team)})")
+        st.caption("Students who can add sports, places and pictures and "
+                   "change matches. To add one: approve with 'Approve + "
+                   "project admin', or choose the account below and press "
+                   "'Make student admin'.")
+        if team:
+            st.write(", ".join(team))
     st.subheader("Accounts")
     st.dataframe([{"Nickname": n, "Class": p["class"] or "-", "Role": p["role"],
                    "Status": p["status"]} for n, p in players.items()],
@@ -130,21 +148,80 @@ def images_part(store, data, user):
 
 def sports_part(store, data, user):
     st.subheader("Add a sport")
+    by_id = {p["id"]: p["name"] for p in data["places"]}
     with st.form("sport", clear_on_submit=True):
         name = st.text_input("Sport name", placeholder="Petanque (doubles)",
                              max_chars=30)
         size = st.number_input("Players per team", 1, 11, 2)
         draw = st.checkbox("A match can end in a draw")
-        if st.form_submit_button("Add sport"):
-            do(store, sm.add_sport, user, name, int(size), draw)
-    st.caption("Then add this sport to a place in 'Places'.")
+        where = st.multiselect("Played in these places", list(by_id),
+                               format_func=by_id.get)
+        cover = st.file_uploader("Cover picture (optional)", type=PHOTO_TYPES)
+        if st.form_submit_button("Add sport", type="primary"):
+            do(store, sm.add_sport, user, name, int(size), draw, where,
+               cover.getvalue() if cover else None,
+               done=f"Sport added. {'' if where else 'Now add it to a place '}"
+                    "so students can play it.")
+    st.caption("A sport only appears for matches when it is in a place. "
+               "Add places in 'Places'.")
+    wanted = stats.compute(data)["suggestions"]
+    if wanted:
+        st.subheader("Sports students asked for")
+        st.dataframe([{"Sport": n, "Votes": c} for n, c in wanted],
+                     hide_index=True)
     if data["sports"]:
         name = st.selectbox("Added sports", list(data["sports"]))
         if st.button("Remove sport"):
             do(store, sm.remove_sport, user, name)
 
 
+def matches_part(store, data, user):
+    st.subheader("Change or cancel a match")
+    st.caption("Only open matches. Players keep their spot.")
+    now = sm.now_in_thailand()
+    places = {p["id"]: p for p in data["places"]}
+    open_matches = sorted(
+        (m for m in data["matches"] if m["status"] == "open"
+         and m["day"] >= str(now.date())), key=sm.start_of)
+    if not open_matches:
+        st.info("No open matches.")
+        return
+    by_id = {m["id"]: m for m in open_matches}
+    number = st.selectbox(
+        "Match", list(by_id), format_func=lambda n: (
+            f"#{n} {by_id[n]['sport']} · {by_id[n]['day']} "
+            f"{by_id[n]['slot']} · {', '.join(by_id[n]['A'] + by_id[n]['B'])}"))
+    match = by_id[number]
+    day = st.date_input("Day", date.fromisoformat(match["day"]),
+                        min_value=now.date(),
+                        max_value=now.date() + timedelta(sm.MAX_DAYS_AHEAD),
+                        key=f"evday{number}")
+    options = sm.slots_for(day, data["open_days"]) or [match["slot"]]
+    slot = st.selectbox("Time", options, key=f"evslot{number}",
+                        index=options.index(match["slot"])
+                        if match["slot"] in options else 0,
+                        format_func=sm.slot_label)
+    fits = [p["id"] for p in data["places"] if p["active"]
+            and match["sport"] in p["sports"]]
+    place = st.selectbox("Place", fits, key=f"evplace{number}",
+                         index=fits.index(match["place_id"])
+                         if match["place_id"] in fits else 0,
+                         format_func=lambda n: places[n]["name"]) \
+        if fits else None
+    save, cancel = st.columns(2)
+    if place and save.button("Save changes", type="primary",
+                             key=f"evsave{number}"):
+        do(store, sm.update_event, user, number, day, slot, place,
+           done="Match updated.")
+    if cancel.button("Cancel match", key=f"evcancel{number}"):
+        do(store, sm.cancel_event, user, number, done="Match cancelled.")
+
+
 def weekends_part(store, data, user):
+    if not sm.WEEKENDS_NEED_OPEN:
+        st.info("Saturdays and Sundays are always open. To require opening "
+                "each day, set WEEKENDS_NEED_OPEN = True in school_match.py.")
+        return
     st.subheader("Open a weekend day")
     today = sm.now_in_thailand().date()
     saturday = today + timedelta(days=(5 - today.weekday()) % 7)
@@ -158,6 +235,77 @@ def weekends_part(store, data, user):
         st.caption("Closing a day cancels its matches that are still open.")
         if st.button("Close this day"):
             do(store, sm.close_day, user, day)
+
+
+def number(value, unit=""):
+    return "–" if value is None else f"{value}{unit}"
+
+
+def statistics_part(store, data, user):
+    st.subheader("Project statistics")
+    st.caption("Numbers for the report. Times are known only for matches "
+               "made since this version.")
+    s = stats.compute(data)
+    a, b, c = st.columns(3)
+    a.metric("Students", s["students"])
+    b.metric("Played at least once", s["players"])
+    c.metric("Came back (2+ days)", s["returning"])
+    a, b, c = st.columns(3)
+    a.metric("Matches", s["matches"])
+    b.metric("Teams got full", number(s["fill_rate"], "%"),
+             help="Of matches whose time already passed.")
+    c.metric("Never filled", s["never"])
+
+    st.markdown("**Did the app help find partners?**")
+    a, b, c = st.columns(3)
+    a.metric("Median wait for a 1st rival",
+             number(s["to_first"]["median"], " min"),
+             help=f"{s['to_first']['n']} matches")
+    b.metric("Median wait until full", number(s["to_full"]["median"], " min"),
+             help=f"{s['to_full']['n']} matches")
+    c.metric("Median minutes played", number(s["length"]["median"]),
+             help=f"{s['length']['n']} matches with minutes")
+    a, b, c = st.columns(3)
+    a.metric("Different-class matches", number(s["cross_class_rate"], "%"),
+             help="Share of full matches with students of 2+ classes.")
+    b.metric("Different-level matches", number(s["cross_level_rate"], "%"))
+    c.metric("New pairs who played together", s["new_pairs"],
+             help=f"Average classmates met per player: "
+                  f"{number(s['friends_avg'])}")
+
+    st.markdown(f"**Student answers ({s['answers']})**")
+    if s["answers"]:
+        a, b = st.columns(2)
+        a.caption("Did you know the other players before?")
+        a.bar_chart(s["knew"], horizontal=True)
+        b.caption("Would you have played without the app?")
+        b.bar_chart(s["would"], horizontal=True)
+        st.caption(f"{number(s['would_not_rate'], '%')} would NOT have "
+                   f"played without the app; {number(s['knew_none_rate'], '%')}"
+                   " knew no one.")
+    else:
+        st.caption("No answers yet. Students see the questions after a "
+                   "confirmed match.")
+
+    st.markdown("**When and what**")
+    for title, rows in (("Matches per sport", s["by_sport"]),
+                        ("Matches per free time", s["by_slot"]),
+                        ("Matches per weekday", s["by_day"]),
+                        ("Matches per week", s["by_week"])):
+        if rows:
+            st.caption(title)
+            st.bar_chart(rows)
+
+    st.markdown("**Files for the report (CSV, open in Excel)**")
+    hide = st.checkbox("Hide nicknames (P001, P002...)", True,
+                       help="Recommended for any document you share.")
+    left, mid, right = st.columns(3)
+    left.download_button("Matches", stats.matches_csv(data, hide),
+                         "matches.csv", "text/csv", width="stretch")
+    mid.download_button("Answers", stats.feedback_csv(data, hide),
+                        "answers.csv", "text/csv", width="stretch")
+    right.download_button("Players", stats.players_csv(data, hide),
+                          "players.csv", "text/csv", width="stretch")
 
 
 def history_part(store, data, user):
@@ -176,7 +324,10 @@ def history_part(store, data, user):
 def show(store, data, user):
     parts = {"Accounts": accounts_part, "Places": places_part,
              "Images": images_part, "Sports": sports_part,
+             "Matches": matches_part, "Statistics": statistics_part,
              "Weekends": weekends_part, "History": history_part}
+    if not sm.WEEKENDS_NEED_OPEN:
+        del parts["Weekends"]
     part = st.pills("Manage", list(parts), default="Accounts", required=True,
                     key="admin_part")
     parts[part](store, data, user)

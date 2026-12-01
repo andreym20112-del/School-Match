@@ -68,7 +68,8 @@ def upload(cloud, everything, local_db=LOCAL_DB):
         sys.exit("There is no school_match.db in this folder.")
     database.create(local_db)
     local = database.load(local_db)
-    parts = list(firebase_store.CORE_PARTS)
+    parts = [p for p in firebase_store.CORE_PARTS
+             if everything or p not in firebase_store.DEFAULT_PARTS]
     if everything:
         parts += ["players", "matches"]
     names = [p["photo"] for p in local["places"] if p["photo"]]

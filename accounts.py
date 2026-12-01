@@ -3,9 +3,11 @@
 A PIN is never saved. Only a salted hash is saved, which cannot be turned
 back into the PIN.
 """
+import base64
 import hashlib
 import hmac
 import secrets
+import time
 from datetime import datetime, timedelta
 
 import school_match as sm
@@ -115,6 +117,39 @@ def stamp(account):
     return account["pin_hash"][:16]
 
 
+SESSION_DAYS = 14
+
+
+def _signature(key, name, expiry, account):
+    """Signed with a secret of the server and the PIN stamp, so the token
+    stops working when the PIN changes or the account is blocked."""
+    text = f"{name}|{expiry}|{stamp(account)}"
+    return hmac.new(key.encode(), text.encode(), "sha256").hexdigest()
+
+
+def session_token(key, name, account, now=None):
+    """Text kept in a cookie of this device so a reload does not log out."""
+    expiry = int((now or time.time()) + SESSION_DAYS * 86400)
+    raw = f"{name}|{expiry}|{_signature(key, name, expiry, account)}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def session_from_token(players, key, token, now=None):
+    """The nickname the token belongs to, or None."""
+    try:
+        name, expiry, sig = base64.urlsafe_b64decode(
+            (token or "").encode()).decode().split("|")
+        account = players.get(name)
+        if (account and account["status"] == "active"
+                and int(expiry) > (now or time.time())
+                and hmac.compare_digest(
+                    sig, _signature(key, name, expiry, account))):
+            return name
+    except (ValueError, UnicodeError):
+        pass
+    return None
+
+
 def session_ok(players, name, saved_stamp):
     account = players.get(name)
     return bool(account and account["status"] == "active"
@@ -149,12 +184,16 @@ def managed(data, actor, name):
     return data["players"][name]
 
 
-def approve(data, actor, name):
+def approve(data, actor, name, admin=False):
+    """Approve a student. The teacher can also make them a project admin."""
     account = managed(data, actor, name)
     if account["status"] != "pending":
         raise ValueError("This account is not waiting.")
+    if admin:
+        sm.require_teacher(data, actor)
+        account["role"] = "admin"
     account["status"] = "active"
-    sm.log(data, actor, f"approved {name}")
+    sm.log(data, actor, f"approved {name}" + (" as admin" if admin else ""))
 
 
 def reject(data, actor, name):

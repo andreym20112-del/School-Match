@@ -42,3 +42,17 @@ def show_place(place, admin=False):
     sport = place["sports"][0] if place["sports"] else ""
     st.html(theme.place_picture(sm.photo_path(place), theme.style(sport)[0],
                                 admin))
+
+
+def app_url():
+    """Address of the app, for links and the QR code. On the web it is found
+    automatically. If it is wrong, add app_url to the secrets."""
+    try:
+        configured = st.secrets["app_url"]
+    except (KeyError, FileNotFoundError):
+        configured = None
+    return str(configured or st.context.url or "").split("?")[0].rstrip("/")
+
+
+def match_link(match_id):
+    return f"{app_url()}/?match={match_id}"
