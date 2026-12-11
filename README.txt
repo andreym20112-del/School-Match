@@ -1,4 +1,4 @@
-School Match v11
+School Match v12
 
 WEB VERSION
   See FIREBASE.md (Spanish).
@@ -42,6 +42,29 @@ INVITE FRIENDS AND OPEN HOUSE
   Admin > menu "📺 Live": a screen for the open house with a QR code to
   register, numbers, next matches and top players. It reloads every 30 s.
   Only admins can open it (it shows nicknames). F11 = full screen.
+
+NEW IN v12: EASY MATCHES, ANY HOUR, ONLINE GAMES, HIDE SPORTS
+  Create a match in one click: Play opens with today, a start 15 minutes
+  from now and 1 hour, and the first free place already chosen. Press
+  "Create friendly match" or "Find match". Nothing else is needed.
+  When: "Any hour you choose" (start time + length, 30 min to 3 h) or
+  "School free times" (the old list). Matches in a real place stay between
+  06:00 and 22:00 (CUSTOM_HOURS in school_match.py).
+  Place: if all places are taken, choose "Place to be agreed" and the team
+  decides in the chat.
+  Online games: "Chess (online)" is included. Online sports need no place,
+  can be at any hour (before midnight) and have an optional game link or
+  room code that only the players see. An admin can add more online sports
+  (Admin > Sports > "Online game").
+  Hide or delete sports: Admin > Sports > "Hide or remove a sport". Hiding
+  works for every sport (also the normal ones): no new matches, but old
+  matches, ranks and statistics stay, and it can be shown again. A sport
+  made by an admin with no matches can also be deleted for good.
+  Statistics: new numbers "Online matches" and "Outside school hours"
+  (online, weekend, or outside Mon-Fri 07:30-15:50, SCHOOL_HOURS), and the
+  matches CSV has the columns start, end, online, outside_school_hours.
+  The database is updated automatically to version 4 (a copy is kept in
+  backups/). In Firebase nothing needs to be done.
 
 PROJECT STATISTICS (Admin > Statistics, teacher and project admins)
   Saved since v9: when a match is created, when the first rival joins, when

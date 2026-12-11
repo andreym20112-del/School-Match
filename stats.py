@@ -35,6 +35,14 @@ def summary_of(values):
             "mean": round(mean(values), 1)}
 
 
+def outside_school(match):
+    """Online, at the weekend, or at a time when lessons are not running."""
+    if sm.is_online(match["sport"]) or sm.is_weekend(match["day"]):
+        return True
+    start, end = sm.window_of(match)
+    return end <= sm.SCHOOL_HOURS[0] or start >= sm.SCHOOL_HOURS[1]
+
+
 def share(part, whole):
     return round(100 * part / whole, 1) if whole else None
 
@@ -92,7 +100,9 @@ def compute(data, now=None):
         if m["status"] == "cancelled":
             continue
         by_sport[m["sport"]] = by_sport.get(m["sport"], 0) + 1
-        by_slot[m["slot"]] = by_slot.get(m["slot"], 0) + 1
+        label = (m["slot"] if m["slot"] != sm.CUSTOM
+                 else f"Any time {m['time'][:2]}:00")
+        by_slot[label] = by_slot.get(label, 0) + 1
         weekday = WEEKDAYS[datetime.fromisoformat(m["day"]).weekday()]
         by_day[weekday] = by_day.get(weekday, 0) + 1
         year, week, _ = datetime.fromisoformat(m["day"]).isocalendar()
@@ -111,6 +121,10 @@ def compute(data, now=None):
         "fill_rate": share(len(full), len(started)),
         "confirmed": sum(m["status"] == "confirmed" for m in real),
         "ranked": sum(m["mode"] == "ranked" for m in real),
+        "online": sum(sm.is_online(m["sport"]) for m in real),
+        "outside": sum(outside_school(m) for m in real),
+        "outside_rate": share(sum(outside_school(m) for m in real),
+                              len(real)),
         "to_first": summary_of(to_first), "to_full": summary_of(to_full),
         "length": summary_of(lengths),
         "new_pairs": new_pairs,
@@ -148,7 +162,8 @@ def to_csv(rows, columns):
 def matches_csv(data, hide=True):
     who = code_names(data, hide)
     columns = ["match_id", "sport", "mode", "status", "day", "weekday",
-               "slot", "place", "players", "classes_levels", "created_at",
+               "slot", "start", "end", "online", "outside_school_hours",
+               "place", "players", "classes_levels", "created_at",
                "first_join_at", "full_at", "minutes_to_first_join",
                "minutes_to_full", "reported_at", "minutes_played", "score_a",
                "score_b"]
@@ -161,7 +176,8 @@ def matches_csv(data, hide=True):
         rows.append([
             m["id"], m["sport"], m["mode"], m["status"], m["day"],
             WEEKDAYS[datetime.fromisoformat(m["day"]).weekday()], m["slot"],
-            m["place"], " ".join(who.get(p, "?") for p in group),
+            m["time"], sm.window_of(m)[1], int(sm.is_online(m["sport"])),
+            int(outside_school(m)), m["place"], " ".join(who.get(p, "?") for p in group),
             " ".join(levels), m.get("created_at") or "",
             m.get("first_join_at") or "", m.get("full_at") or "",
             _round(minutes_between(m.get("created_at"),

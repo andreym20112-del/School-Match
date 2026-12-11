@@ -154,25 +154,40 @@ def sports_part(store, data, user):
                              max_chars=30)
         size = st.number_input("Players per team", 1, 11, 2)
         draw = st.checkbox("A match can end in a draw")
-        where = st.multiselect("Played in these places", list(by_id),
-                               format_func=by_id.get)
+        online = st.checkbox("Online game (no place needed, any hour)")
+        where = st.multiselect("Played in these places (not for online games)",
+                               list(by_id), format_func=by_id.get)
         cover = st.file_uploader("Cover picture (optional)", type=PHOTO_TYPES)
         if st.form_submit_button("Add sport", type="primary"):
-            do(store, sm.add_sport, user, name, int(size), draw, where,
-               cover.getvalue() if cover else None,
-               done=f"Sport added. {'' if where else 'Now add it to a place '}"
-                    "so students can play it.")
-    st.caption("A sport only appears for matches when it is in a place. "
-               "Add places in 'Places'.")
+            do(store, sm.add_sport, user, name, int(size), draw,
+               [] if online else where, cover.getvalue() if cover else None,
+               online,
+               done="Sport added." if online or where else
+               "Sport added. Now add it to a place so students can play it.")
+    st.caption("A sport in a place needs the place in 'Places'. An online "
+               "game needs no place.")
     wanted = stats.compute(data)["suggestions"]
     if wanted:
         st.subheader("Sports students asked for")
         st.dataframe([{"Sport": n, "Votes": c} for n, c in wanted],
                      hide_index=True)
-    if data["sports"]:
-        name = st.selectbox("Added sports", list(data["sports"]))
-        if st.button("Remove sport"):
-            do(store, sm.remove_sport, user, name)
+    st.subheader("Hide or remove a sport")
+    st.caption("Hide a sport to stop new matches. Old matches, ranks and "
+               "statistics stay, and you can show it again. A sport you "
+               "added with no matches can also be deleted for good.")
+    name = st.selectbox(
+        "Sport", list(sm.SPORTS), key="manage_sport",
+        format_func=lambda s: ("🙈 " if s in sm.HIDDEN else "👁 ") + s
+        + (" 🌐" if sm.is_online(s) else ""))
+    hidden = name in sm.HIDDEN
+    first, second = st.columns(2)
+    if first.button("Show sport" if hidden else "Hide sport",
+                    key="hide_sport", type="primary"):
+        do(store, sm.set_sport_hidden, user, name, not hidden,
+           done="Sport shown." if hidden else "Sport hidden.")
+    if sm.can_delete_sport(data, name) and second.button(
+            "Delete for good", key="del_sport"):
+        do(store, sm.remove_sport, user, name, done="Sport deleted.")
 
 
 def matches_part(store, data, user):
@@ -190,29 +205,41 @@ def matches_part(store, data, user):
     number = st.selectbox(
         "Match", list(by_id), format_func=lambda n: (
             f"#{n} {by_id[n]['sport']} · {by_id[n]['day']} "
-            f"{by_id[n]['slot']} · {', '.join(by_id[n]['A'] + by_id[n]['B'])}"))
+            f"{by_id[n]['time']} · "
+            f"{', '.join(by_id[n]['A'] + by_id[n]['B'])}"))
     match = by_id[number]
     day = st.date_input("Day", date.fromisoformat(match["day"]),
                         min_value=now.date(),
                         max_value=now.date() + timedelta(sm.MAX_DAYS_AHEAD),
                         key=f"evday{number}")
-    options = sm.slots_for(day, data["open_days"]) or [match["slot"]]
+    options = [sm.CUSTOM] + sm.slots_for(day, data["open_days"])
     slot = st.selectbox("Time", options, key=f"evslot{number}",
                         index=options.index(match["slot"])
                         if match["slot"] in options else 0,
                         format_func=sm.slot_label)
+    time = end = None
+    if slot == sm.CUSTOM:
+        first, last = st.columns(2)
+        a, b = sm.window_of(match) if match["slot"] == sm.CUSTOM else (
+            "16:00", "17:00")
+        time = first.text_input("Start (HH:MM)", a, key=f"evfrom{number}")
+        end = last.text_input("End (HH:MM)", b, key=f"evto{number}")
+    online = sm.is_online(match["sport"])
     fits = [p["id"] for p in data["places"] if p["active"]
-            and match["sport"] in p["sports"]]
-    place = st.selectbox("Place", fits, key=f"evplace{number}",
-                         index=fits.index(match["place_id"])
-                         if match["place_id"] in fits else 0,
-                         format_func=lambda n: places[n]["name"]) \
-        if fits else None
+            and match["sport"] in p["sports"]] + [None]
+    if online:
+        st.caption("Online game: no place.")
+        place = None
+    else:
+        place = st.selectbox("Place", fits, key=f"evplace{number}",
+                             index=fits.index(match["place_id"])
+                             if match["place_id"] in fits else 0,
+                             format_func=lambda n: sm.PLACE_LATER if n is None
+                             else places[n]["name"])
     save, cancel = st.columns(2)
-    if place and save.button("Save changes", type="primary",
-                             key=f"evsave{number}"):
+    if save.button("Save changes", type="primary", key=f"evsave{number}"):
         do(store, sm.update_event, user, number, day, slot, place,
-           done="Match updated.")
+           time=time, end=end, done="Match updated.")
     if cancel.button("Cancel match", key=f"evcancel{number}"):
         do(store, sm.cancel_event, user, number, done="Match cancelled.")
 
@@ -272,6 +299,12 @@ def statistics_part(store, data, user):
     c.metric("New pairs who played together", s["new_pairs"],
              help=f"Average classmates met per player: "
                   f"{number(s['friends_avg'])}")
+
+    a, b, c = st.columns(3)
+    a.metric("Online matches", s["online"])
+    b.metric("Outside school hours", s["outside"],
+             help="Online, weekend, before or after lessons.")
+    c.metric("Share outside school hours", number(s["outside_rate"], "%"))
 
     st.markdown(f"**Student answers ({s['answers']})**")
     if s["answers"]:

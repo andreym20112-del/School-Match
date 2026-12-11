@@ -14,6 +14,33 @@ MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
                 "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
 
 EXACT = {
+    "Chess (online)": "หมากรุก (ออนไลน์)",
+    "Any time (you choose the hours)": "เวลาใดก็ได้ (เลือกเอง)",
+    "Any hour you choose": "เลือกเวลาเอง",
+    "School free times": "ช่วงเวลาว่างของโรงเรียน",
+    "When": "เมื่อไร",
+    "Start": "เริ่ม",
+    "How long": "นานเท่าไร",
+    "Place to be agreed": "ตกลงสถานที่กันเอง",
+    "Online": "ออนไลน์",
+    "🌐 Online game: no place needed.": "🌐 เกมออนไลน์ ไม่ต้องใช้สถานที่",
+    "You and your team will agree on the place in the chat.": "คุณและทีมจะตกลงสถานที่กันในแชต",
+    "Game link or room code (optional, only your team sees it)": "ลิงก์เกมหรือรหัสห้อง (ไม่บังคับ เห็นเฉพาะทีมของคุณ)",
+    "🌐 Open the game": "🌐 เปิดเกม",
+    "Game code or link:": "รหัสหรือลิงก์เกม:",
+    "A match must end before midnight. Start earlier or play for less time.": "แมตช์ต้องจบก่อนเที่ยงคืน เริ่มให้เร็วขึ้นหรือเล่นให้สั้นลง",
+    "The match must end after it starts. Online games can not go past midnight.": "แมตช์ต้องจบหลังเวลาเริ่ม เกมออนไลน์ข้ามเที่ยงคืนไม่ได้",
+    "Choose a start time and a length.": "เลือกเวลาเริ่มและความยาว",
+    "This sport is not available now.": "กีฬานี้ยังไม่เปิดให้เล่นตอนนี้",
+    "The game link or code must be short, with no spaces.": "ลิงก์หรือรหัสเกมต้องสั้นและไม่มีช่องว่าง",
+    "Hide sport": "ซ่อนกีฬา",
+    "Show sport": "แสดงกีฬา",
+    "Sport hidden.": "ซ่อนกีฬาแล้ว",
+    "Sport shown.": "แสดงกีฬาแล้ว",
+    "Sport deleted.": "ลบกีฬาแล้ว",
+    "Delete for good": "ลบถาวร",
+    "Online matches": "แมตช์ออนไลน์",
+    "Outside school hours": "นอกเวลาเรียน",
     # ---- sports, times, ranks ----
     "Football (5-a-side)": "ฟุตบอล (ทีมละ 5 คน)",
     "Badminton (doubles)": "แบดมินตัน (คู่)",
@@ -370,6 +397,10 @@ EXACT = {
 }
 
 PATTERNS = [
+    (r"🕒 (.*) to (.*)", "🕒 {0} ถึง {1}"),
+    (r" · places are used between (.*) and (.*)", " · ใช้สถานที่ได้ระหว่าง {0} ถึง {1}"),
+    (r"Matches in a place are between (.*) and (.*)\. Online games can be at any hour\.", "แมตช์ที่ใช้สถานที่ต้องอยู่ระหว่าง {0} ถึง {1} เกมออนไลน์เล่นได้ทุกเวลา"),
+    (r"A match can last up to (\d+) hours\.", "แมตช์ยาวได้สูงสุด {0} ชั่วโมง"),
     (r"(.+) sent the score\.", "{0} ส่งคะแนนแล้ว"),
     (r"Join team ([AB])", "เข้าร่วมทีม {0}"),
     (r"Showing (\d+) of (\d+) matches\.", "แสดง {0} จาก {1} แมตช์"),

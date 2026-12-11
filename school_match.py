@@ -25,8 +25,12 @@ DEFAULT_SPORTS = {
     "Volleyball": (6, False),
     "Sepak Takraw": (3, False),
     "Table Tennis (singles)": (1, False),
+    "Chess (online)": (1, True),  # played online, no place needed
 }
 SPORTS = dict(DEFAULT_SPORTS)  # use_sports() adds the ones made by admins
+ONLINE_DEFAULT = {"Chess (online)"}
+ONLINE = set(ONLINE_DEFAULT)  # sports played online (no place, any hour)
+HIDDEN = set()                # sports hidden from new matches (history stays)
 # example places: (name, sport). Admins change them in the app.
 DEFAULT_PLACES = [
     ("Football field (example)", "Football (5-a-side)"),
@@ -76,6 +80,14 @@ WEEKEND_SLOTS = [s for s in SLOTS if s.startswith("Weekend")]
 # True: an admin must open each weekend day first (the old behaviour).
 WEEKENDS_NEED_OPEN = False
 MAX_DAYS_AHEAD = 30
+# "Any time": the player chooses the start and the length of the match.
+CUSTOM = "Any time"
+CUSTOM_HOURS = ("06:00", "22:00")  # matches in a real place stay in this range
+MAX_MINUTES = 240                  # longest match
+DURATIONS = [30, 45, 60, 90, 120, 180]
+PLACE_LATER = "Place to be agreed"
+PLACE_ONLINE = "Online"
+SCHOOL_HOURS = ("07:30", "15:50")  # Monday to Friday; the rest is "outside school"
 
 
 def level_of(players, name):
@@ -83,44 +95,105 @@ def level_of(players, name):
 
 
 def can_use(level, slot):
-    return level in SLOTS[slot][2]
+    return slot == CUSTOM or level in SLOTS[slot][2]
+
+
+def levels_of(slot):
+    return LEVELS if slot == CUSTOM else SLOTS[slot][2]
 
 
 def slot_label(slot):
+    if slot == CUSTOM:
+        return "Any time (you choose the hours)"
     start, end, levels = SLOTS[slot]
     return f"{slot} {start}-{end} ({levels[0]} to {levels[-1]})"
 
 
-def overlap(slot, other):
-    """Do two free times share some minutes? (same slot also overlaps)"""
-    if slot == other:
-        return True
-    (a1, a2, _), (b1, b2, _) = SLOTS[slot], SLOTS[other]
-    return a1 < b2 and b1 < a2
+def window(slot, time=None, end=None):
+    """(start, end) of a free time. For "Any time" they are given."""
+    if slot == CUSTOM:
+        return (time, end)
+    return SLOTS[slot][:2]
 
 
-def busy(matches, player, day, slot, ignore=None):
+def window_of(match):
+    return window(match["slot"], match.get("time"), match.get("end_time"))
+
+
+def clock(text):
+    hours, minutes = text.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def overlap(first, second):
+    """Do two times (start, end) share some minutes?"""
+    return first[0] < second[1] and second[0] < first[1]
+
+
+def is_online(sport):
+    return sport in ONLINE
+
+
+def active_sports():
+    return [s for s in SPORTS if s not in HIDDEN]
+
+
+def custom_window(time, end, online):
+    """Check the hours of an "Any time" match and return them as text."""
+    try:
+        start, finish = clock(str(time)[:5]), clock(str(end)[:5])
+    except (ValueError, TypeError):
+        raise ValueError("Choose a start time and a length.") from None
+    if finish <= start:
+        raise ValueError("The match must end after it starts. Online games "
+                         "can not go past midnight.")
+    if finish - start > MAX_MINUTES:
+        raise ValueError(f"A match can last up to {MAX_MINUTES // 60} hours.")
+    time, end = f"{start // 60:02d}:{start % 60:02d}", \
+        f"{finish // 60:02d}:{finish % 60:02d}"
+    if not online and (time < CUSTOM_HOURS[0] or end > CUSTOM_HOURS[1]):
+        raise ValueError(f"Matches in a place are between {CUSTOM_HOURS[0]} "
+                         f"and {CUSTOM_HOURS[1]}. Online games can be at any "
+                         "hour.")
+    return time, end
+
+
+def clean_link(link):
+    link = (link or "").strip()
+    if len(link) > 200 or any(c.isspace() or c in "<>\"'`" for c in link):
+        raise ValueError("The game link or code must be short, with no spaces.")
+    return link
+
+
+def busy(matches, player, day, slot, ignore=None, time=None, end=None):
     """Is the player already in another match at this time?"""
-    return any(m["day"] == str(day) and overlap(m["slot"], slot)
+    mine = window(slot, time, end)
+    return any(m["day"] == str(day) and overlap(window_of(m), mine)
                and m["status"] != "cancelled" and team_of(m, player)
                and m["id"] != ignore for m in matches)
 
 
-def late_minutes(slot):
+def late_minutes(slot, time=None, end=None):
     """How long after the start a player can still join: 30 minutes, or half
     of the slot when it is longer than an hour."""
-    start, end, _ = SLOTS[slot]
-    length = (datetime.fromisoformat(f"2000-01-01T{end}")
-              - datetime.fromisoformat(f"2000-01-01T{start}"))
-    return max(LATE_MINUTES, int(length.total_seconds() // 120))
+    start, finish = window(slot, time, end)
+    return max(LATE_MINUTES, (clock(finish) - clock(start)) // 2)
 
 
-def slot_is_open(day, slot, now, demo=False):
+def slot_is_open(day, slot, now, demo=False, time=None, end=None):
     """A slot can be used until a little after it starts."""
     if demo:
         return True
-    start = datetime.fromisoformat(f"{day}T{SLOTS[slot][0]}")
-    return now <= start + timedelta(minutes=late_minutes(slot))
+    start = datetime.fromisoformat(f"{day}T{window(slot, time, end)[0]}")
+    return now <= start + timedelta(minutes=late_minutes(slot, time, end))
+
+
+def same_time(match, slot, time=None):
+    """Is this match at the same free time? "Any time" matches count as the
+    same when they start within 30 minutes."""
+    if match["slot"] != slot:
+        return False
+    return slot != CUSTOM or abs(clock(match["time"]) - clock(time)) <= 30
 
 
 def now_in_thailand():
@@ -145,13 +218,24 @@ def start_of(match):
     return datetime.fromisoformat(f"{match['day']}T{match['time']}")
 
 
-def use_sports(extra):
-    """Make SPORTS hold the normal sports plus the ones in the database."""
+def use_sports(extra, flags=None):
+    """Make SPORTS hold the normal sports plus the ones in the database.
+    flags: {sport: {"online": bool, "hidden": bool}}."""
     for name in list(SPORTS):
         if name not in DEFAULT_SPORTS and name not in extra:
             SPORTS.pop(name, None)
     for name, rules in extra.items():
         SPORTS[name] = tuple(rules)
+    flags = flags or {}
+    ONLINE.clear()
+    ONLINE.update(ONLINE_DEFAULT
+                  | {n for n, f in flags.items() if f.get("online")})
+    HIDDEN.clear()
+    HIDDEN.update(n for n, f in flags.items() if f.get("hidden"))
+
+
+def apply_sports(data):
+    use_sports(data["sports"], data.get("sport_flags"))
 
 
 def default_places():
@@ -211,10 +295,12 @@ def find_place(places, place_id):
     raise ValueError("Choose a place.")
 
 
-def place_taken(matches, place_id, day, slot, ignore=None):
+def place_taken(matches, place_id, day, slot, ignore=None, time=None,
+                end=None):
     """One place can hold only one match at a time."""
+    mine = window(slot, time, end)
     return any(m.get("place_id") == place_id and m["day"] == str(day)
-               and overlap(m["slot"], slot) and m["status"] != "cancelled"
+               and overlap(window_of(m), mine) and m["status"] != "cancelled"
                and m["id"] != ignore for m in matches)
 
 
@@ -242,7 +328,8 @@ def require_teacher(data, name):
 
 
 def too_late(match, now=None):
-    limit = start_of(match) + timedelta(minutes=late_minutes(match["slot"]))
+    limit = start_of(match) + timedelta(minutes=late_minutes(
+        match["slot"], match["time"], match.get("end_time")))
     return (now or now_in_thailand()) > limit
 
 
@@ -252,33 +339,48 @@ def open_matches_of(matches, player, today):
 
 
 def create_match(data, player, sport, day, slot, place_id, now=None,
-                 demo=False, mode="friendly", invited=None):
+                 demo=False, mode="friendly", invited=None, time=None,
+                 end=None, link=None):
+    """place_id None: no fixed place (the team agrees on it), or online."""
     require_player(data, player)
     players, matches = data["players"], data["matches"]
     now = now or now_in_thailand()
     if sport not in SPORTS:
         raise ValueError("Choose a sport.")
+    if sport in HIDDEN:
+        raise ValueError("This sport is not available now.")
     if mode not in MODES:
         raise ValueError("Choose ranked or friendly.")
-    if slot not in slots_for(day, data["open_days"], demo):
-        raise ValueError("School is not open for matches at that time.")
+    online = is_online(sport)
+    if slot == CUSTOM:
+        time, end = custom_window(time, end, online)
+    else:
+        if slot not in slots_for(day, data["open_days"], demo):
+            raise ValueError("School is not open for matches at that time.")
+        time, end = window(slot)
     if not can_use(level_of(players, player), slot):
         raise ValueError("This time is not for your level.")
-    place = find_place(data["places"], place_id)
-    if not place["active"] or sport not in place["sports"]:
-        raise ValueError("This place is not available for that sport.")
-    if place_taken(matches, place_id, day, slot):
-        raise ValueError("This place already has a match at that time.")
-    if busy(matches, player, str(day), slot):
+    if online:
+        place_id, place_name = None, PLACE_ONLINE
+    elif place_id is None:
+        place_name = PLACE_LATER
+    else:
+        place = find_place(data["places"], place_id)
+        if not place["active"] or sport not in place["sports"]:
+            raise ValueError("This place is not available for that sport.")
+        if place_taken(matches, place_id, day, slot, time=time, end=end):
+            raise ValueError("This place already has a match at that time.")
+        place_name = place["name"]
+    if busy(matches, player, str(day), slot, time=time, end=end):
         raise ValueError("You already have a match at this time.")
     if not demo and len(open_matches_of(matches, player, now.date())) >= MAX_OPEN:
         raise ValueError(f"Finish a match first: the limit is {MAX_OPEN}.")
-    time = SLOTS[slot][0]
-    if not slot_is_open(day, slot, now, demo):
+    if not slot_is_open(day, slot, now, demo, time, end):
         raise ValueError("That time is already over. Choose a later time.")
     match = {"id": max([m["id"] for m in matches], default=0) + 1,
              "sport": sport, "day": str(day), "slot": slot, "time": time,
-             "place": place["name"], "place_id": place_id,
+             "end_time": end, "link": clean_link(link) if online else "",
+             "place": place_name, "place_id": place_id,
              "A": [player], "B": [], "status": "open", "result": None,
              "score": None, "reported_by": None, "scored": False,
              "mode": mode, "invited": invited, "seq": None,
@@ -308,14 +410,15 @@ def balance(data, match):
     match.update(teams)
 
 
-def lobby(data, player, sport, day, slot, mode, now=None, demo=False):
+def lobby(data, player, sport, day, slot, mode, now=None, demo=False,
+          time=None):
     """The open match that suits this player best, or None.
     Ranked: the closest average rating. Friendly: the one nearest to full."""
     size = SPORTS[sport][0]
     found = [m for m in data["matches"]
              if m["status"] == "open" and m["sport"] == sport
              and m["mode"] == mode and not m["invited"]
-             and m["day"] == str(day) and m["slot"] == slot
+             and m["day"] == str(day) and same_time(m, slot, time)
              and not is_full(m) and not team_of(m, player)
              and (demo or not too_late(m, now))]
     if not found:
@@ -334,28 +437,32 @@ def lobby(data, player, sport, day, slot, mode, now=None, demo=False):
     return min(found, key=distance)
 
 
-def free_places(data, sport, day, slot):
+def free_places(data, sport, day, slot, time=None, end=None):
     return [p for p in data["places"] if p["active"] and sport in p["sports"]
-            and not place_taken(data["matches"], p["id"], day, slot)]
+            and not place_taken(data["matches"], p["id"], day, slot,
+                                time=time, end=end)]
 
 
-def find_match(data, player, sport, day, slot, mode, now=None, demo=False):
-    """Join the best open match, or create one in the first free place."""
-    match = lobby(data, player, sport, day, slot, mode, now, demo)
+def find_match(data, player, sport, day, slot, mode, now=None, demo=False,
+               time=None, end=None, link=None):
+    """Join the best open match, or create one in the first free place
+    (or with the place to be agreed, when all places are taken)."""
+    match = lobby(data, player, sport, day, slot, mode, now, demo, time)
     if match:
         team = "A" if len(match["A"]) <= len(match["B"]) else "B"
         join(data, match["id"], player, team, now=now, demo=demo)
         return match, False
-    free = free_places(data, sport, day, slot)
-    if not free:
-        raise ValueError("All places for this sport are taken at that time.")
-    match = create_match(data, player, sport, day, slot, free[0]["id"],
-                         now=now, demo=demo, mode=mode)
+    if slot == CUSTOM:
+        time, end = custom_window(time, end, is_online(sport))
+    free = free_places(data, sport, day, slot, time, end)
+    match = create_match(data, player, sport, day, slot,
+                         free[0]["id"] if free else None, now=now,
+                         demo=demo, mode=mode, time=time, end=end, link=link)
     return match, True
 
 
 def challenge(data, player, opponent, sport, day, slot, place_id, mode,
-              now=None, demo=False):
+              now=None, demo=False, time=None, end=None, link=None):
     """A duel: one player asks one other player. Only for 1 against 1."""
     require_player(data, player)
     require_player(data, opponent)
@@ -365,7 +472,9 @@ def challenge(data, player, opponent, sport, day, slot, place_id, mode,
         raise ValueError("Choose another student.")
     if not can_use(level_of(data["players"], opponent), slot):
         raise ValueError("This time is not for the level of your opponent.")
-    if busy(data["matches"], opponent, str(day), slot):
+    if slot == CUSTOM:
+        time, end = custom_window(time, end, is_online(sport))
+    if busy(data["matches"], opponent, str(day), slot, time=time, end=end):
         raise ValueError("Your opponent already has a match at this time.")
     today = (now or now_in_thailand()).date()
     waiting = [m for m in data["matches"]
@@ -374,7 +483,8 @@ def challenge(data, player, opponent, sport, day, slot, place_id, mode,
     if not demo and len(waiting) >= MAX_DUELS:
         raise ValueError(f"You already have {MAX_DUELS} challenges waiting.")
     return create_match(data, player, sport, day, slot, place_id, now=now,
-                        demo=demo, mode=mode, invited=opponent)
+                        demo=demo, mode=mode, invited=opponent, time=time,
+                        end=end, link=link)
 
 
 def decline(data, match_id, player):
@@ -458,30 +568,58 @@ def clean_name(name, existing):
     return name
 
 
-def add_sport(data, actor, name, size, draw, place_ids=(), cover=None):
-    """Add a sport. It can be put in places at once and get a cover picture."""
+def add_sport(data, actor, name, size, draw, place_ids=(), cover=None,
+              online=False):
+    """Add a sport. It can be put in places at once and get a cover picture.
+    An online sport needs no place and can be played at any hour."""
     require_admin(data, actor)
     name = clean_name(name, list(DEFAULT_SPORTS) + list(data["sports"]))
     if not 1 <= size <= 11:
         raise ValueError("A team has 1 to 11 players.")
     data["sports"][name] = [int(size), bool(draw)]
-    use_sports(data["sports"])
+    if online:
+        data.setdefault("sport_flags", {})[name] = {"online": True,
+                                                    "hidden": False}
+    apply_sports(data)
     for place_id in place_ids:
         place = find_place(data["places"], place_id)
         if name not in place["sports"]:
             place["sports"].append(name)
-    log(data, actor, f"added sport {name}")
+    log(data, actor, f"added {'online ' if online else ''}sport {name}")
     if cover:
         set_image(data, actor, f"sport:{name}", cover)
+
+
+def set_sport_hidden(data, actor, name, hidden):
+    """Hide a sport (also the normal ones): nobody can start new matches,
+    but old matches, ranks and statistics stay. Show it again any time."""
+    require_admin(data, actor)
+    if name not in SPORTS:
+        raise ValueError("Sport not found.")
+    if hidden and len([s for s in active_sports() if s != name]) < 1:
+        raise ValueError("Keep at least one sport visible.")
+    flags = data.setdefault("sport_flags", {})
+    flags.setdefault(name, {"online": name in ONLINE_DEFAULT,
+                            "hidden": False})["hidden"] = bool(hidden)
+    apply_sports(data)
+    log(data, actor, f"{'hid' if hidden else 'showed'} sport {name}")
+
+
+def can_delete_sport(data, name):
+    """Only a sport made by an admin, with no matches, is deleted for good."""
+    return (name in data["sports"]
+            and not any(m["sport"] == name for m in data["matches"]))
 
 
 def remove_sport(data, actor, name):
     require_admin(data, actor)
     if name not in data["sports"]:
-        raise ValueError("Only sports added by an admin can be removed.")
+        raise ValueError("Normal sports can be hidden, not deleted.")
     if any(m["sport"] == name for m in data["matches"]):
-        raise ValueError("This sport already has matches. Keep it.")
+        raise ValueError("This sport already has matches. Hide it instead.")
     del data["sports"][name]
+    data.get("sport_flags", {}).pop(name, None)
+    apply_sports(data)
     data["images"].pop(f"sport:{name}", None)
     for place in data["places"]:
         if name in place["sports"]:
@@ -645,30 +783,44 @@ def close_day(data, actor, day):
     log(data, actor, f"closed {day}")
 
 
-def update_event(data, actor, match_id, day, slot, place_id, now=None):
+def update_event(data, actor, match_id, day, slot, place_id, now=None,
+                 time=None, end=None):
     """An admin moves an open match to another day, time or place."""
     require_admin(data, actor)
     now = now or now_in_thailand()
     match = find(data["matches"], match_id)
     if match["status"] != "open":
         raise ValueError("Only an open match can be changed.")
-    if slot not in slots_for(day, data["open_days"]):
-        raise ValueError("School is not open for matches at that time.")
-    if not slot_is_open(day, slot, now):
+    online = is_online(match["sport"])
+    if slot == CUSTOM:
+        time, end = custom_window(time, end, online)
+    else:
+        if slot not in slots_for(day, data["open_days"]):
+            raise ValueError("School is not open for matches at that time.")
+        time, end = window(slot)
+    if not slot_is_open(day, slot, now, False, time, end):
         raise ValueError("That time is already over. Choose a later time.")
-    place = find_place(data["places"], place_id)
-    if not place["active"] or match["sport"] not in place["sports"]:
-        raise ValueError("This place is not available for that sport.")
-    if place_taken(data["matches"], place_id, day, slot, ignore=match_id):
-        raise ValueError("This place already has a match at that time.")
+    if online:
+        place_id, place_name = None, PLACE_ONLINE
+    elif place_id is None:
+        place_name = PLACE_LATER
+    else:
+        place = find_place(data["places"], place_id)
+        if not place["active"] or match["sport"] not in place["sports"]:
+            raise ValueError("This place is not available for that sport.")
+        if place_taken(data["matches"], place_id, day, slot, ignore=match_id,
+                       time=time, end=end):
+            raise ValueError("This place already has a match at that time.")
+        place_name = place["name"]
     for player in match["A"] + match["B"]:
         if not can_use(level_of(data["players"], player), slot):
             raise ValueError(f"This time is not for the level of {player}.")
-        if busy(data["matches"], player, day, slot, ignore=match_id):
+        if busy(data["matches"], player, day, slot, ignore=match_id,
+                time=time, end=end):
             raise ValueError(f"{player} already has a match at that time.")
-    match.update(day=str(day), slot=slot, time=SLOTS[slot][0],
-                 place=place["name"], place_id=place_id)
-    log(data, actor, f"changed match {match_id}: {day} {slot}, {place['name']}")
+    match.update(day=str(day), slot=slot, time=time, end_time=end,
+                 place=place_name, place_id=place_id)
+    log(data, actor, f"changed match {match_id}: {day} {slot}, {place_name}")
 
 
 def cancel_event(data, actor, match_id):
@@ -705,7 +857,8 @@ def join(data, match_id, player, team="A", now=None, demo=False):
         raise ValueError("That team is full.")
     if not can_use(level_of(players, player), match["slot"]):
         raise ValueError("This time is not for your level.")
-    if busy(matches, player, match["day"], match["slot"]):
+    if busy(matches, player, match["day"], match["slot"],
+            time=match["time"], end=match.get("end_time")):
         raise ValueError("You already have a match at this time.")
     today = (now or now_in_thailand()).date()
     if not demo and len(open_matches_of(matches, player, today)) >= MAX_OPEN:

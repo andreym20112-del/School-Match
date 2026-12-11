@@ -23,8 +23,9 @@ import school_match as sm
 CHUNK = 400             # matches per document
 LIMIT = 950_000         # a Firestore document must stay under 1 MiB
 CORE_PARTS = ("places", "sports", "open_days", "images", "feedback",
-              "suggestions")
-DEFAULT_PARTS = {"feedback": list, "suggestions": list}  # older databases
+              "suggestions", "sport_flags")
+DEFAULT_PARTS = {"feedback": list, "suggestions": list,
+                 "sport_flags": dict}  # older databases
 TRIES = 5
 # The web app is one program: its users save one after another. The
 # transaction still protects against changes made from somewhere else.
@@ -45,7 +46,7 @@ def connect(info, database="(default)"):
 def empty():
     return {"players": {}, "matches": [], "places": sm.default_places(),
             "sports": {}, "open_days": [], "images": {}, "feedback": [],
-            "suggestions": []}
+            "suggestions": [], "sport_flags": {}}
 
 
 def pack(value):
@@ -97,7 +98,7 @@ class Cloud:
                 name = f"matches_{number}"
                 texts[name] = self._text(transaction, name)
                 data["matches"] += json.loads(texts[name])
-        sm.use_sports(data["sports"])
+        sm.apply_sports(data)
         return data, texts
 
     def _run(self, work, read_only=False):

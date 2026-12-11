@@ -19,7 +19,8 @@ SPORT_STYLE = {"Football (5-a-side)": ("⚽", "#22c55e"),
                "Basketball (3x3)": ("🏀", "#fb923c"),
                "Volleyball": ("🏐", "#a78bfa"),
                "Sepak Takraw": ("🦶", "#f43f5e"),
-               "Table Tennis (singles)": ("🏓", "#facc15")}
+               "Table Tennis (singles)": ("🏓", "#facc15"),
+               "Chess (online)": ("♟️", "#c4b5fd")}
 TIER_COLOURS = {"Bronze": ("#e8a46b", "#8a4b22"),
                 "Silver": ("#e6edf7", "#7b8aa6"),
                 "Gold": ("#ffe27a", "#c8860a"),
@@ -251,10 +252,11 @@ def match_html(data, match, records, changes, user, today, where):
     middle = "VS"
     if match["score"]:
         middle = f"{match['score'][0]} - {match['score'][1]}"
-    end = sm.SLOTS[match["slot"]][1]
-    levels = sm.SLOTS[match["slot"]][2]
+    end = sm.window_of(match)[1]
+    levels = sm.levels_of(match["slot"])
+    place_icon = "🌐 " if sm.is_online(sport) else "📍 "
     info = (pill("📅 " + short_day(match["day"], today))
-            + pill(f"🕒 {match['time']}-{end}") + pill("📍 " + t(where))
+            + pill(f"🕒 {match['time']}-{end}") + pill(place_icon + t(where))
             + pill(f"👥 Open to {levels[0]}–{levels[-1]}"))
     return (f"<div class='sm-matchhead' style='border-color:{colour}'>"
             f"<span class='icon'>{icon}</span><div><div class='sport'>"

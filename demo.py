@@ -40,7 +40,7 @@ def create(path, real_path):
         if real:
             for part in ("places", "sports", "images"):
                 data[part] = real[part]
-        sm.use_sports(data["sports"])
+        sm.apply_sports(data)
         accounts.create_teacher(data, "Teacher", PIN)
         for name, class_name in STUDENTS.items():
             accounts.new_account(data["players"], name, PIN, "student",

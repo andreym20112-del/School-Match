@@ -13,7 +13,7 @@ from pathlib import Path
 import school_match as sm
 
 BACKUPS_KEPT = 14
-VERSION = 3  # version of the database tables
+VERSION = 4  # version of the database tables
 # changes from version 1 (School Match v5) to version 2
 UPGRADE = [
     "ALTER TABLE matches ADD COLUMN mode TEXT NOT NULL DEFAULT 'friendly'",
@@ -33,6 +33,13 @@ UPGRADE_3 = [
     "at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS suggestions(at TEXT NOT NULL, "
     "by TEXT NOT NULL, sport TEXT NOT NULL)",
+]
+# changes from version 3 to version 4 (any time, online games, hidden sports)
+UPGRADE_4 = [
+    "ALTER TABLE matches ADD COLUMN end_time TEXT",
+    "ALTER TABLE matches ADD COLUMN link TEXT",
+    "CREATE TABLE IF NOT EXISTS sport_flags(name TEXT PRIMARY KEY, "
+    "hidden INTEGER NOT NULL, online INTEGER NOT NULL)",
 ]
 backup_lock = threading.Lock()
 
@@ -57,7 +64,9 @@ CREATE TABLE IF NOT EXISTS matches(
     scored INTEGER NOT NULL, confirmed_on TEXT,
     mode TEXT NOT NULL DEFAULT 'friendly', invited TEXT, seq INTEGER,
     created_at TEXT, first_join_at TEXT, full_at TEXT, reported_at TEXT,
-    minutes INTEGER);
+    minutes INTEGER, end_time TEXT, link TEXT);
+CREATE TABLE IF NOT EXISTS sport_flags(
+    name TEXT PRIMARY KEY, hidden INTEGER NOT NULL, online INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS feedback(
     match_id INTEGER NOT NULL, player TEXT NOT NULL, knew TEXT NOT NULL,
     would TEXT NOT NULL, at TEXT NOT NULL);
@@ -74,7 +83,7 @@ CREATE TABLE IF NOT EXISTS log(
 MATCH_FIELDS = ["id", "sport", "day", "slot", "time", "place", "place_id",
                 "status", "result", "reported_by", "scored", "mode", "invited", "seq",
                 "created_at", "first_join_at", "full_at", "reported_at",
-                "minutes"]
+                "minutes", "end_time", "link"]
 PLAYER_FIELDS = ["class", "role", "status", "salt", "pin_hash", "failed",
                  "locked_until", "must_change"]
 
@@ -111,12 +120,15 @@ def create(path, old_json=None):
                     "feedback": [], "suggestions": [],
                     "places": old.get("places") or sm.default_places()}
             write(db, data)
-        elif version in (1, 2):
-            keep_copy(path, "before_v8")
+        elif version in (1, 2, 3):
+            keep_copy(path, f"before_v12_from_{version}")
             if version == 1:
                 for statement in UPGRADE:
                     db.execute(statement)
-            for statement in UPGRADE_3:
+            if version <= 2:
+                for statement in UPGRADE_3:
+                    db.execute(statement)
+            for statement in UPGRADE_4:
                 db.execute(statement)
         db.execute(f"PRAGMA user_version = {VERSION}")
         db.execute("COMMIT")
@@ -150,7 +162,10 @@ def read(db):
     for r in db.execute("SELECT * FROM match_players "
                         "ORDER BY match_id, team, position"):
         by_match[r["match_id"]][r["team"]].append(r["player"])
-    sm.use_sports(sports)
+    flags = {r["name"]: {"hidden": bool(r["hidden"]),
+                         "online": bool(r["online"])}
+             for r in db.execute("SELECT * FROM sport_flags")}
+    sm.use_sports(sports, flags)
     images = {r["key"]: r["file"]
               for r in db.execute("SELECT * FROM images")}
     feedback = [dict(r) for r in db.execute(
@@ -158,7 +173,8 @@ def read(db):
         "ORDER BY rowid")]
     suggestions = [dict(r) for r in db.execute(
         "SELECT at, by, sport FROM suggestions ORDER BY rowid")]
-    return {"players": players, "sports": sports, "places": places,
+    return {"players": players, "sports": sports, "sport_flags": flags,
+            "places": places,
             "matches": matches, "images": images, "feedback": feedback,
             "suggestions": suggestions,
             "open_days": [r["day"] for r in
@@ -174,7 +190,7 @@ def insert(db, table, row):
 
 def write(db, data):
     """Replace the tables with the data. The history is only added to."""
-    for table in ("players", "sports", "places", "place_sports", "open_days",
+    for table in ("players", "sports", "sport_flags", "places", "place_sports", "open_days",
                   "matches", "match_players", "images", "feedback",
                   "suggestions"):
         db.execute(f"DELETE FROM {table}")
@@ -183,6 +199,10 @@ def write(db, data):
                {"name": name, **{k: account[k] for k in PLAYER_FIELDS}})
     for name, (size, draw) in data["sports"].items():
         insert(db, "sports", {"name": name, "size": size, "draw": draw})
+    for name, flag in data.get("sport_flags", {}).items():
+        insert(db, "sport_flags", {"name": name,
+                                   "hidden": bool(flag.get("hidden")),
+                                   "online": bool(flag.get("online"))})
     for place in data["places"]:
         insert(db, "places", {k: place[k] for k in
                               ("id", "name", "note", "photo", "active")})

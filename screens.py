@@ -1,5 +1,5 @@
 """The pages: Home, Play, Matches, Ranking and Places."""
-from datetime import timedelta
+from datetime import datetime, time as clock_time, timedelta
 from html import escape as safe
 
 import streamlit as st
@@ -58,6 +58,8 @@ class Page:
 
 def slot_text(slot):
     """Name of a free time with its hours, in the language of the person."""
+    if slot == sm.CUSTOM:
+        return t("Any time (you choose the hours)")
     start, end, levels = sm.SLOTS[slot]
     return f"{t(slot)} {start}-{end} ({t(levels[0])}–{t(levels[-1])})"
 
@@ -85,6 +87,13 @@ def card(page, m, where_key):
     with st.container(border=True, key=f"card{key}"):
         st.html(theme.match_html(page.data, m, page.records, page.changes,
                                  user, page.now.date(), where))
+        if mine and m.get("link") and m["status"] in ("open", "waiting"):
+            if m["link"].lower().startswith(("http://", "https://")):
+                st.link_button(t("🌐 Open the game"), m["link"],
+                               key=f"game{key}")
+            else:
+                st.caption(t("Game code or link:"))
+                st.code(m["link"], language=None)
         if m["status"] == "open":
             open_buttons(page, m, key, mine)
         elif m["status"] == "waiting":
@@ -229,8 +238,8 @@ def cards(page, matches, key, empty, limit=20):
 
 
 def sport_pills(key, label="Sport"):
-    return st.pills(t(label), list(sm.SPORTS), key=key, required=True,
-                    default=list(sm.SPORTS)[0],
+    return st.pills(t(label), sm.active_sports(), key=key, required=True,
+                    default=sm.active_sports()[0],
                     format_func=lambda s: f"{theme.style(s)[0]} {t(s)}")
 
 
@@ -294,7 +303,7 @@ def home(page):
     else:
         st.info(t(f"No rank yet. Play {ranking.PLACEMENT} ranked matches of one "
                 "sport to get your first rank."))
-    others = [s for s in sm.SPORTS if s not in played]
+    others = [s for s in sm.active_sports() if s not in played]
     if others:
         with st.expander(t("Other sports")):
             st.html("<div class='sm-grid'>" + "".join(theme.rank_card(
@@ -339,24 +348,67 @@ def play(page):
         "Duel": "Challenge one student.",
     }[choice])
 
+    online = sm.is_online(sport)
     left, right = st.columns(2)
     today = page.now.date()
     day = left.date_input(t("Day"), today, min_value=today,
                           max_value=today + timedelta(days=sm.MAX_DAYS_AHEAD))
     level = sm.level_of(page.players, page.user)
-    slots = [s for s in sm.slots_for(day, page.data["open_days"], page.demo)
-             if sm.can_use(level, s)
-             and sm.slot_is_open(day, s, page.now, page.demo)]
-    if not slots:
-        st.info(t("No free time left on this day. Choose another day."))
-        return
-    slot = right.selectbox(t("Free time"), slots, format_func=slot_text)
-    if choice == "Duel":
-        duel(page, sport, day, slot)
-    elif choice == "Ranked":
-        ranked(page, sport, day, slot)
+    presets = [s for s in sm.slots_for(day, page.data["open_days"], page.demo)
+               if sm.can_use(level, s)
+               and sm.slot_is_open(day, s, page.now, page.demo)]
+    if presets:
+        how = st.segmented_control(
+            t("When"), [sm.CUSTOM, "School free times"], key="play_when",
+            format_func=lambda s: t("Any hour you choose" if s == sm.CUSTOM
+                                    else s),
+            required=True, default=sm.CUSTOM, width="stretch")
     else:
-        friendly(page, sport, day, slot)
+        how = sm.CUSTOM
+    if how == sm.CUSTOM:
+        start_default = default_start(page.now, day, online)
+        start = right.time_input(t("Start"), start_default,
+                                 key=f"start{day}{online}", step=900)
+        length = st.select_slider(
+            t("How long"), sm.DURATIONS, value=60, key="play_length",
+            format_func=lambda m: f"{m} min")
+        first = datetime.combine(day, start)
+        last = first + timedelta(minutes=length)
+        if last.date() != first.date():
+            st.warning(t("A match must end before midnight. Start earlier or "
+                         "play for less time."))
+            return
+        when = (sm.CUSTOM, first.strftime("%H:%M"), last.strftime("%H:%M"))
+        st.caption(t(f"🕒 {when[1]} to {when[2]}")
+                   + ("" if online else t(
+                       f" · places are used between {sm.CUSTOM_HOURS[0]} and "
+                       f"{sm.CUSTOM_HOURS[1]}")))
+    else:
+        slot = right.selectbox(t("Free time"), presets, format_func=slot_text)
+        when = (slot,) + sm.window(slot)
+    link = ""
+    if online:
+        link = st.text_input(
+            t("Game link or room code (optional, only your team sees it)"),
+            max_chars=200, key="play_link",
+            placeholder="https://lichess.org/…")
+    if choice == "Duel":
+        duel(page, sport, day, when, link)
+    elif choice == "Ranked":
+        ranked(page, sport, day, when, link)
+    else:
+        friendly(page, sport, day, when, link)
+
+
+def default_start(now, day, online):
+    """A start time that is ready to use: in 15 minutes today, else 16:00."""
+    if day == now.date():
+        soon = now + timedelta(minutes=15)
+        soon += timedelta(minutes=-soon.minute % 15)
+        latest = 23 * 60 + 30 if online else 21 * 60
+        minutes = min(soon.hour * 60 + soon.minute, latest)
+        return clock_time(minutes // 60, minutes % 60)
+    return clock_time(16, 0)
 
 
 def suggest_box(page):
@@ -368,9 +420,10 @@ def suggest_box(page):
                    done="Thanks! The project team will see it.")
 
 
-def ranked(page, sport, day, slot):
+def ranked(page, sport, day, when, link=""):
+    slot, time, end = when
     found = sm.lobby(page.data, page.user, sport, day, slot, "ranked",
-                     page.now, page.demo)
+                     page.now, page.demo, time)
     if found:
         st.markdown(t("**A match is waiting for you**"))
         card(page, found, "lobby")
@@ -381,40 +434,51 @@ def ranked(page, sport, day, slot):
                    "others can join it."))
     if st.button(t(label), type="primary", width="stretch"):
         do(page.store, sm.find_match, page.user, sport, day, slot, "ranked",
-           demo=page.demo, done=lambda r: (
+           demo=page.demo, time=time, end=end, link=link, done=lambda r: (
                "Lobby opened. Wait for players." if r[1]
                else "Match found! Look in Matches."))
 
 
-def choose_place(page, sport, day, slot):
-    free = {p["id"]: p for p in sm.free_places(page.data, sport, day, slot)}
-    if not free:
-        st.info(t("No free place for this sport at this time."))
+def choose_place(page, sport, day, when):
+    """The place id, or None when no place is needed or it is agreed later."""
+    if sm.is_online(sport):
+        st.caption(t("🌐 Online game: no place needed."))
         return None
-    number = st.selectbox(t("Place"), list(free),
-                          format_func=lambda n: t(free[n]["name"]))
-    show_place(free[number], page.admin)
+    slot, time, end = when
+    free = {p["id"]: p for p in sm.free_places(page.data, sport, day, slot,
+                                               time, end)}
+    options = list(free) + [None]
+    number = st.selectbox(
+        t("Place"), options, index=0,
+        format_func=lambda n: t(sm.PLACE_LATER) if n is None
+        else t(free[n]["name"]))
+    if number is not None:
+        show_place(free[number], page.admin)
+    else:
+        st.caption(t("You and your team will agree on the place in the chat."))
     return number
 
 
-def friendly(page, sport, day, slot):
+def friendly(page, sport, day, when, link=""):
+    slot, time, end = when
     waiting = [m for m in page.by_time if page.current(m) and not m["invited"]
                and m["mode"] == "friendly" and m["sport"] == sport
-               and m["day"] == str(day) and m["slot"] == slot
+               and m["day"] == str(day) and sm.same_time(m, slot, time)
                and not sm.is_full(m) and not sm.team_of(m, page.user)]
     if waiting:
         st.markdown(t("**Join one of these**"))
         cards(page, waiting, "friendly", "")
     st.markdown(t("**Or create your own**"))
-    number = choose_place(page, sport, day, slot)
-    if number and st.button(t("Create friendly match"), type="primary",
-                            width="stretch"):
+    number = choose_place(page, sport, day, when)
+    if st.button(t("Create friendly match"), type="primary",
+                 width="stretch"):
         do(page.store, sm.create_match, page.user, sport, day, slot, number,
-           demo=page.demo, mode="friendly",
+           demo=page.demo, mode="friendly", time=time, end=end, link=link,
            done="Match created. You are in Team A.")
 
 
-def duel(page, sport, day, slot):
+def duel(page, sport, day, when, link=""):
+    slot, time, end = when
     rivals = [n for n, p in page.players.items() if n != page.user
               and p["status"] == "active" and p["role"] != "teacher"
               and sm.can_use(sm.level_of(page.players, n), slot)]
@@ -432,11 +496,11 @@ def duel(page, sport, day, slot):
                                 format_func=t,
                                 default="Ranked", required=True,
                                 key="duel_kind")
-    number = choose_place(page, sport, day, slot)
-    if number and st.button(t("⚔ Send challenge"), type="primary",
-                            width="stretch"):
+    number = choose_place(page, sport, day, when)
+    if st.button(t("⚔ Send challenge"), type="primary", width="stretch"):
         do(page.store, sm.challenge, page.user, rival, sport, day, slot, number,
-           kind.lower(), demo=page.demo, done=f"Challenge sent to {rival}.")
+           kind.lower(), demo=page.demo, time=time, end=end, link=link,
+           done=f"Challenge sent to {rival}.")
 
 
 # ---------- Matches ----------
