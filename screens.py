@@ -287,12 +287,15 @@ def home(page):
         st.caption(t("Two quick questions about a match you played."))
         ask = [m for m in page.by_time if m["id"] in page.unanswered]
         cards(page, ask[-2:], "ask", "")
-    quick, friendly = st.columns(2)
-    quick.button(t("★ Play ranked"), on_click=go, args=("🎮 Play",),
-                 kwargs={"play_mode": "Ranked"}, type="primary",
-                 width="stretch")
-    friendly.button(t("🤝 Play friendly"), on_click=go, args=("🎮 Play",),
-                    kwargs={"play_mode": "Friendly"}, width="stretch")
+    if not page.teacher:
+        st.button(t("➕ Create a match"), on_click=go, args=("🎮 Play",),
+                  kwargs={"play_mode": "Friendly"}, type="primary",
+                  width="stretch", key="home_create")
+        quick, friendly = st.columns(2)
+        quick.button(t("★ Play ranked"), on_click=go, args=("🎮 Play",),
+                     kwargs={"play_mode": "Ranked"}, width="stretch")
+        friendly.button(t("🤝 Play friendly"), on_click=go, args=("🎮 Play",),
+                        kwargs={"play_mode": "Friendly"}, width="stretch")
 
     st.subheader(t("My ranks"))
     played = [s for s in sm.SPORTS if (s, page.user) in page.records]
@@ -330,6 +333,8 @@ def play(page):
     if page.teacher:
         st.info(t("The teacher account does not play. Students create matches."))
         return
+    st.markdown(t("**Create a match in 3 steps:** 1 sport · 2 when · 3 press "
+                  "the ➕ button at the bottom."))
     sport = sport_pills("play_sport")
     suggest_box(page)
     icon, colour = theme.style(sport)
@@ -427,16 +432,25 @@ def ranked(page, sport, day, when, link=""):
     if found:
         st.markdown(t("**A match is waiting for you**"))
         card(page, found, "lobby")
-        label = "★ Find match (join this one)"
+        if st.button(t("★ Join this ranked match"), type="primary",
+                     width="stretch", key="ranked_join"):
+            do(page.store, sm.join, found["id"], page.user, demo=page.demo,
+               done="You are in. Teams are balanced automatically.")
     else:
-        label = "★ Find match (open a new lobby)"
-        st.caption(t("Nobody is waiting at this time. You will open a lobby and "
-                   "others can join it."))
-    if st.button(t(label), type="primary", width="stretch"):
-        do(page.store, sm.find_match, page.user, sport, day, slot, "ranked",
-           demo=page.demo, time=time, end=end, link=link, done=lambda r: (
-               "Lobby opened. Wait for players." if r[1]
-               else "Match found! Look in Matches."))
+        st.caption(t("Nobody is waiting at this time. Create the match and "
+                     "others can join it."))
+    free = [] if sm.is_online(sport) else sm.free_places(
+        page.data, sport, day, slot, time, end)
+    place = free[0]["id"] if free else None
+    if not sm.is_online(sport):
+        st.caption(t(f"📍 Place: {free[0]['name']}") if free
+                   else t("📍 Place to be agreed with your team"))
+    if st.button(t("➕ Create a new ranked match"),
+                 type="secondary" if found else "primary", width="stretch",
+                 key="ranked_create"):
+        do(page.store, sm.create_match, page.user, sport, day, slot, place,
+           demo=page.demo, mode="ranked", time=time, end=end, link=link,
+           done="Match created. Others can join it now.")
 
 
 def choose_place(page, sport, day, when):
@@ -470,7 +484,7 @@ def friendly(page, sport, day, when, link=""):
         cards(page, waiting, "friendly", "")
     st.markdown(t("**Or create your own**"))
     number = choose_place(page, sport, day, when)
-    if st.button(t("Create friendly match"), type="primary",
+    if st.button(t("➕ Create friendly match"), type="primary",
                  width="stretch"):
         do(page.store, sm.create_match, page.user, sport, day, slot, number,
            demo=page.demo, mode="friendly", time=time, end=end, link=link,
@@ -509,6 +523,10 @@ def matches(page):
     theme.banner(page.data, "banner:matches", "Matches",
                  "Your games and the school's games.", "📋", page.admin,
                  "#1d6b5f")
+    if not page.teacher:
+        st.button(t("➕ Create a match"), on_click=go, args=("🎮 Play",),
+                  kwargs={"play_mode": "Friendly"}, type="primary",
+                  width="stretch", key="matches_create")
     views = ["All"] if page.teacher else ["Mine", "All"]
     view = st.segmented_control(t("Show"), views, default=views[0],
                                 format_func=t,

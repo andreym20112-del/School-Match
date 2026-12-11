@@ -14,6 +14,14 @@ MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
                 "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
 
 EXACT = {
+    "➕ Create a match": "➕ สร้างแมตช์",
+    "➕ Create friendly match": "➕ สร้างแมตช์กระชับมิตร",
+    "➕ Create a new ranked match": "➕ สร้างแมตช์แรงค์ใหม่",
+    "★ Join this ranked match": "★ เข้าร่วมแมตช์แรงค์นี้",
+    "Match created. Others can join it now.": "สร้างแมตช์แล้ว คนอื่นเข้าร่วมได้เลย",
+    "Nobody is waiting at this time. Create the match and others can join it.": "ตอนนี้ยังไม่มีใครรออยู่ สร้างแมตช์แล้วคนอื่นจะเข้าร่วมได้",
+    "📍 Place to be agreed with your team": "📍 ตกลงสถานที่กับทีมของคุณ",
+    "**Create a match in 3 steps:** 1 sport · 2 when · 3 press the ➕ button at the bottom.": "**สร้างแมตช์ใน 3 ขั้นตอน:** 1 เลือกกีฬา · 2 เลือกเวลา · 3 กดปุ่ม ➕ ด้านล่าง",
     "Chess (online)": "หมากรุก (ออนไลน์)",
     "Any time (you choose the hours)": "เวลาใดก็ได้ (เลือกเอง)",
     "Any hour you choose": "เลือกเวลาเอง",
@@ -397,6 +405,7 @@ EXACT = {
 }
 
 PATTERNS = [
+    (r"📍 Place: (.*)", "📍 สถานที่: {0}"),
     (r"🕒 (.*) to (.*)", "🕒 {0} ถึง {1}"),
     (r" · places are used between (.*) and (.*)", " · ใช้สถานที่ได้ระหว่าง {0} ถึง {1}"),
     (r"Matches in a place are between (.*) and (.*)\. Online games can be at any hour\.", "แมตช์ที่ใช้สถานที่ต้องอยู่ระหว่าง {0} ถึง {1} เกมออนไลน์เล่นได้ทุกเวลา"),
