@@ -196,6 +196,16 @@ def same_time(match, slot, time=None):
     return slot != CUSTOM or abs(clock(match["time"]) - clock(time)) <= 30
 
 
+def rest_of_day(now, online):
+    """(start, end) of a match that begins now and lasts up to 2 hours,
+    but not past the last hour of the day."""
+    start = now.replace(second=0, microsecond=0)
+    limit = "23:59" if online else CUSTOM_HOURS[1]
+    stop = min(start + timedelta(minutes=120),
+               datetime.fromisoformat(f"{start.date()}T{limit}"))
+    return start.strftime("%H:%M"), stop.strftime("%H:%M")
+
+
 def now_in_thailand():
     return datetime.now(ZoneInfo("Asia/Bangkok")).replace(tzinfo=None)
 
@@ -384,7 +394,8 @@ def create_match(data, player, sport, day, slot, place_id, now=None,
              "A": [player], "B": [], "status": "open", "result": None,
              "score": None, "reported_by": None, "scored": False,
              "mode": mode, "invited": invited, "seq": None,
-             "created_at": stamp_now(now), "first_join_at": None,
+             "created_by": player, "created_at": stamp_now(now),
+             "first_join_at": None,
              "full_at": None, "reported_at": None, "minutes": None}
     matches.append(match)
     track_fill(match, now)
@@ -890,6 +901,28 @@ def leave(data, match_id, player, now=None, demo=False):
         if match["mode"] == "ranked":
             balance(data, match)
         track_fill(match, now)
+
+
+def creator_of(match):
+    return match.get("created_by") or (match["A"][0] if match["A"] else None)
+
+
+def cancel_own(data, match_id, player, now=None, demo=False):
+    """The player who made a match can take it away while it is open.
+    Alone in it: it disappears (a mistake leaves no trace in the statistics).
+    With others: it is cancelled and they see that."""
+    require_player(data, player)
+    match = find(data["matches"], match_id)
+    if match["status"] != "open" or creator_of(match) != player:
+        raise ValueError("Only the player who made an open match can cancel it.")
+    if (match["mode"] == "ranked" and is_full(match) and not demo
+            and (now or now_in_thailand()) >= start_of(match)):
+        raise ValueError("A ranked match cannot be cancelled after it starts. "
+                         "Send the score or ask the teacher.")
+    if len(match["A"]) + len(match["B"]) <= 1:
+        data["matches"].remove(match)
+    else:
+        match["status"] = "cancelled"
 
 
 def winner(sport, score_a, score_b):

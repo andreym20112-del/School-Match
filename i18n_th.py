@@ -14,6 +14,15 @@ MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
                 "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
 
 EXACT = {
+    "Right now": "ตอนนี้เลย",
+    "⚡ Starts now. Others can join for the next hour.": "⚡ เริ่มตอนนี้ คนอื่นเข้าร่วมได้ภายในชั่วโมงถัดไป",
+    "It is too late or too early to play in a place now. Choose another day, or an online game.": "ตอนนี้ดึกหรือเช้าเกินไปที่จะเล่นในสถานที่ เลือกวันอื่นหรือเกมออนไลน์",
+    "🗑 Delete this match": "🗑 ลบแมตช์นี้",
+    "🗑 Cancel this match": "🗑 ยกเลิกแมตช์นี้",
+    "Match deleted.": "ลบแมตช์แล้ว",
+    "Match cancelled.": "ยกเลิกแมตช์แล้ว",
+    "Only the player who made an open match can cancel it.": "เฉพาะผู้ที่สร้างแมตช์ที่ยังเปิดอยู่เท่านั้นที่ยกเลิกได้",
+    "A ranked match cannot be cancelled after it starts. Send the score or ask the teacher.": "แมตช์แรงค์ยกเลิกไม่ได้หลังเริ่มแล้ว ส่งคะแนนหรือถามครู",
     "➕ Create a match": "➕ สร้างแมตช์",
     "➕ Create friendly match": "➕ สร้างแมตช์กระชับมิตร",
     "➕ Create a new ranked match": "➕ สร้างแมตช์แรงค์ใหม่",

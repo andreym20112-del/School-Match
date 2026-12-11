@@ -13,7 +13,7 @@ from pathlib import Path
 import school_match as sm
 
 BACKUPS_KEPT = 14
-VERSION = 4  # version of the database tables
+VERSION = 5  # version of the database tables
 # changes from version 1 (School Match v5) to version 2
 UPGRADE = [
     "ALTER TABLE matches ADD COLUMN mode TEXT NOT NULL DEFAULT 'friendly'",
@@ -41,6 +41,8 @@ UPGRADE_4 = [
     "CREATE TABLE IF NOT EXISTS sport_flags(name TEXT PRIMARY KEY, "
     "hidden INTEGER NOT NULL, online INTEGER NOT NULL)",
 ]
+# changes from version 4 to version 5 (who made each match)
+UPGRADE_5 = ["ALTER TABLE matches ADD COLUMN created_by TEXT"]
 backup_lock = threading.Lock()
 
 SCHEMA = """
@@ -64,7 +66,7 @@ CREATE TABLE IF NOT EXISTS matches(
     scored INTEGER NOT NULL, confirmed_on TEXT,
     mode TEXT NOT NULL DEFAULT 'friendly', invited TEXT, seq INTEGER,
     created_at TEXT, first_join_at TEXT, full_at TEXT, reported_at TEXT,
-    minutes INTEGER, end_time TEXT, link TEXT);
+    minutes INTEGER, end_time TEXT, link TEXT, created_by TEXT);
 CREATE TABLE IF NOT EXISTS sport_flags(
     name TEXT PRIMARY KEY, hidden INTEGER NOT NULL, online INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS feedback(
@@ -83,7 +85,7 @@ CREATE TABLE IF NOT EXISTS log(
 MATCH_FIELDS = ["id", "sport", "day", "slot", "time", "place", "place_id",
                 "status", "result", "reported_by", "scored", "mode", "invited", "seq",
                 "created_at", "first_join_at", "full_at", "reported_at",
-                "minutes", "end_time", "link"]
+                "minutes", "end_time", "link", "created_by"]
 PLAYER_FIELDS = ["class", "role", "status", "salt", "pin_hash", "failed",
                  "locked_until", "must_change"]
 
@@ -120,7 +122,7 @@ def create(path, old_json=None):
                     "feedback": [], "suggestions": [],
                     "places": old.get("places") or sm.default_places()}
             write(db, data)
-        elif version in (1, 2, 3):
+        elif version in (1, 2, 3, 4):
             keep_copy(path, f"before_v12_from_{version}")
             if version == 1:
                 for statement in UPGRADE:
@@ -128,7 +130,10 @@ def create(path, old_json=None):
             if version <= 2:
                 for statement in UPGRADE_3:
                     db.execute(statement)
-            for statement in UPGRADE_4:
+            if version <= 3:
+                for statement in UPGRADE_4:
+                    db.execute(statement)
+            for statement in UPGRADE_5:
                 db.execute(statement)
         db.execute(f"PRAGMA user_version = {VERSION}")
         db.execute("COMMIT")

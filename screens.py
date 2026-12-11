@@ -185,7 +185,15 @@ def open_buttons(page, m, key, mine):
                        "match has started."))
         if (not sm.is_full(m) and not m["invited"] and page.current(m)):
             share_buttons(page, m, key)
-        if st.button(t("Leave match"), key=f"leave{key}"):
+        mine_made = sm.creator_of(m) == user
+        alone = len(m["A"]) + len(m["B"]) <= 1
+        if mine_made and st.button(
+                t("🗑 Delete this match" if alone else "🗑 Cancel this match"),
+                key=f"cancel{key}", type="primary" if alone else "secondary"):
+            do(db, sm.cancel_own, m["id"], user, demo=page.demo,
+               done="Match deleted." if alone else "Match cancelled.")
+        if not (mine_made and alone) and st.button(t("Leave match"),
+                                                   key=f"leave{key}"):
             do(db, sm.leave, m["id"], user, demo=page.demo,
                done="You left the match.")
     if page.teacher and page.stuck(m):
@@ -362,15 +370,23 @@ def play(page):
     presets = [s for s in sm.slots_for(day, page.data["open_days"], page.demo)
                if sm.can_use(level, s)
                and sm.slot_is_open(day, s, page.now, page.demo)]
+    choices = (["Right now"] if day == today else []) + [sm.CUSTOM]
     if presets:
-        how = st.segmented_control(
-            t("When"), [sm.CUSTOM, "School free times"], key="play_when",
-            format_func=lambda s: t("Any hour you choose" if s == sm.CUSTOM
-                                    else s),
-            required=True, default=sm.CUSTOM, width="stretch")
-    else:
-        how = sm.CUSTOM
-    if how == sm.CUSTOM:
+        choices.append("School free times")
+    how = st.segmented_control(
+        t("When"), choices, key=f"play_when{day == today}",
+        format_func=lambda s: t("Any hour you choose" if s == sm.CUSTOM
+                                else s),
+        required=True, default=choices[0], width="stretch")
+    if how == "Right now":
+        first, last = sm.rest_of_day(page.now, online)
+        if last <= first or (not online and first < sm.CUSTOM_HOURS[0]):
+            st.warning(t("It is too late or too early to play in a place now. "
+                         "Choose another day, or an online game."))
+            return
+        when = (sm.CUSTOM, first, last)
+        st.caption(t("⚡ Starts now. Others can join for the next hour."))
+    elif how == sm.CUSTOM:
         start_default = default_start(page.now, day, online)
         start = right.time_input(t("Start"), start_default,
                                  key=f"start{day}{online}", step=900)
